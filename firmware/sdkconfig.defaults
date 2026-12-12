@@ -1,0 +1,26 @@
+# Capture app defaults for ESP32 (classic).
+CONFIG_IDF_TARGET="esp32"
+
+# Capture CSV stream goes out of UART0 at 921600.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_NUM=0
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
+
+# WiFi off during capture: timing jitter and RF noise have no business in an IR capture.
+CONFIG_ESP_WIFI_ENABLED=n
+CONFIG_BT=n
+
+# Keep the RMT RX path out of flash-cache-dependent code.
+CONFIG_RMT_RECV_FUNC_IN_IRAM=y
+
+# This is a bench instrument on a stable supply.
+CONFIG_ESP32_ENABLE_BROWNOUT=n
+
+# --- Capture app options (see main/Kconfig) ---
+CONFIG_IR_MODE_EDGE=y
+CONFIG_IR_RX_GPIO=27
+CONFIG_IR_IDLE_GAP_US=10000
+CONFIG_IR_MAX_RUNS=512
+CONFIG_IR_RING_SLOTS=32
+CONFIG_IR_HEARTBEAT_S=10
+CONFIG_IR_MARK_GPIO=21

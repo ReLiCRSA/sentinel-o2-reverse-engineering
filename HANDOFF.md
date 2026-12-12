@@ -1,0 +1,144 @@
+# HANDOFF — sentinel-o2-module
+
+> A new session should be able to resume from this file alone. Rule 1 of `AGENTS.md`
+> requires it to be updated in the same commit as the work it describes.
+
+---
+
+## Current state
+
+| | |
+|---|---|
+| **Milestone** | **M0 — complete: repo scaffold, capture firmware builds, analysis pipeline self-test green** |
+| **Next milestone** | M1 — bring-up capture (needs hardware) |
+| **Blocked on** | TSOP4838 delivery for any sender-side measurement. The TV-remote timing check (M1 step 1) is **not** blocked — it can run today with the VS1838B already wired |
+| **Next concrete action** | Flash `firmware/` and capture a known 38 kHz TV remote (NEC timings must quantize within ±1 carrier cycle ≈ 26 µs). In parallel: collect real displayed readings into `data/displayed.csv` and answer the open questions in `docs/PLAN.md` §13 (ppO₂ per-cell or voted? mV decimals? battery format?) |
+| **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
+
+---
+
+## What this project is
+
+Reverse-engineer the infrared link of a **Sentinel-family CCR** O2 sending unit (OptCom IR
+link) and build an ESP32 **monitor-only** receiver decoding 3 galvanic O2 cell readings,
+battery state, and status flags, from **two independent senders** (primary + backup).
+
+Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
+
+---
+
+## Established facts (do not re-derive these)
+
+1. **The link is simplex.** The sender only transmits. Handset communication never changes sender state.
+   → No handshake/pairing/addressing exchange to find. Payload meaning is permanent.
+2. **Calibration lives only on the receiver.** Triggering calibration does not touch the sender.
+   → The sender's payload is raw/uncalibrated. Our module must own per-cell coefficients.
+3. **Original receiver displays ppO₂ to 0.01 ata** (e.g. `0.40`).
+4. **Original receiver displays per-cell mV.** ← the single most valuable fact: decoding is
+   *pairing a payload field against a displayed number*, not inference.
+5. **Available gas states (only these three):**
+   - all cells in ambient air (0.209 ATA)
+   - all cells held at 40 % O₂ (0.400 ATA)
+   - one cell spiked with 100 % O₂ (1.000 ATA) **while the others stay in air**
+   You cannot hold cells at different levels at once, and you cannot spike a cell while the
+   loop is at 40 %.
+6. **Cells may be matched.** Never rely on cell-to-cell gain spread for identification —
+   identify by *differential* stimulus.
+7. **Battery state cannot be easily changed.** Identify the battery field by elimination and
+   by pairing against the displayed battery reading.
+8. **Sensor:** Aii PSR-11-39-JD — 9–14 mV in air (0.209 ATA) → **43–67 mV per ATA**; ±2 % FS;
+   T90 6 s; linear in partial pressure; absolute zero.
+
+---
+
+## Session log (newest first)
+
+### 2026-12-12 (later) — M0 verification pass: self-test green, both firmware builds green
+
+- **Done**
+  - `python3 tools/selftest.py` → **SELFTEST PASSED** (8 stages, synthetic ground truth):
+    bit time 417.0 µs exact, 100 % 8N1 validity, CRC-8 poly 0x07 matches all 180 frames,
+    three 16-bit cell fields + battery @7 8b paired to displayed mV (tol 0.5), physics
+    T1–T5 pass, gain recovered to 0.08 %, 1200-baud variant also recovered.
+  - Tool fixes made while getting there (all inside `tools/`, covered by selftest):
+    - `quantize.py`: bit-time score is now **residual per bit time (mad/T)** — raw mad always
+      prefers T/2, T/3 aliases (measured: 16.3 µs at the alias 104.2 vs 17.7 µs at the true
+      417.0). Aliases are killed by the 8N1 validity cliff in `classify.py`, not by mad.
+    - `classify.py`: UART parser rewritten **byte-synchronous** (phase resets at each start
+      bit, like a real UART receiver; trailing idle capped to the stop bit). Whole-bit tiling
+      with phase carry failed on real synth jitter.
+    - `synth.py`: idle line is logical **1** (SPACE), not 0 — a sign bug that made every
+      frame unparseable.
+    - `framing.py`: counter detection now tolerant of wraps/gaps (per-pair increments).
+    - `pairing.py`: scale sweep widened to 0.001…1000 (mV×10 payload vs mV display needs ×0.1);
+      battery targets parsed from the display string.
+    - `physics.py`: added **T5** — non-spiked cells must stay flat during a foreign spike
+      (the experiment's own cleanliness criterion); `--spike-cell` added to the CLI.
+    - `physics.py` argparse `metavar` fixed for `--nargs=9` (Python 3.14 rejects `...`).
+  - `firmware/` builds clean for esp32 (`sentinel_ir_capture.bin` 0x25b70). Fixes: edge mode
+    never installed its GPIO ISR handler (`gpio_isr_handler_add` was missing — the ground-truth
+    mode was inert); deprecated `esp_rom_uart.h` → `esp_rom_serial_output.h`; xtensa
+    `uint32_t` is `long unsigned int`, so all printf formats moved to `PRIu32`/`PRId32`.
+  - `selftest/` builds clean for esp32 (`sentinel_ir_selftest.bin` 0x26a80).
+  - `docs/PROTOCOL.md` and `docs/SESSIONS.md` written; `captures/`, `data/displayed.csv`
+    created; git initialised and everything committed.
+- **Learned**
+  - ESP-IDF v6.1.1 API facts (measured against the tree, not remembered): `rmt_transmit_config_t`
+    has **no** `encoding_wait_ticks` anymore (only `loop_count` + `eot_level`/`queue_nonblocking`
+    flags); `rmt_tx_channel_config_t` has `flags.init_level` and `invert_out`; private struct
+    members (`mem_block_symbols` via the handle) are inaccessible from components; the built-in
+    `rmt_new_copy_encoder()` writes a symbol array verbatim and chunks it across channel memory.
+    **Decision:** dropped the hand-written `rmt_symenc` component — the built-in copy encoder does
+    exactly what is needed, and re-deriving driver internals for the 6.0→6.1 reorganisation is a
+    maintenance trap. `docs/PLAN.md` §14 updated (the repo no longer has `components/rmt_symenc`).
+  - The RMT TX symbol-pair alternation constraint is real: runs of equal level must never land
+    in adjacent symbol slots. `selftest/` handles it explicitly — natural alternation where the
+    run boundary allows it, a documented **1 µs opposite-level blip** where two same-level runs
+    meet (below the TSOP minimum burst ≈263 µs and below our 15 µs glitch gate, so invisible to
+    both sides). Disclosed in the source comment rather than hidden.
+  - Half-bit aliasing is the central quantization trap and it is *fundamental*: T/2, T/3 align
+    every duration. The discriminator is protocol structure (8N1 start/stop grouping), recorded
+    in `docs/PROTOCOL.md` §4.
+- **Blocked on** — TSOP4838 arrival for any sender-side measurement; nothing else blocks M0.
+- **Next** — flash `firmware/`, run the TV-remote (NEC) bring-up with the VS1838B already wired,
+  and log it as the first entry in `docs/SESSIONS.md`.
+
+### 2026-12-12 — M0 scaffold: repo, capture firmware, analysis pipeline, self-test
+
+- **Done**
+  - Repo scaffold created (git init + first commit followed in the same day's later entry,
+    see above). `AGENTS.md` (operating rules, incl. this handoff rule),
+    `docs/PLAN.md` (full plan), `docs/CAPTURE_FORMAT.md`, `docs/PROTOCOL.md`, `docs/SESSIONS.md`,
+    `captures/`, `data/`.
+  - `firmware/` — ESP-IDF capture app: RMT RX mode (1 µs ticks) **and** ground-truth edge-ISR
+    mode, selectable at build time; MARK button on GPIO21; heartbeat lines; CSV frames on
+    UART0 at 921600. Builds clean for `esp32`.
+  - `tools/` — `capture_io.py`, `synth.py`, `quantize.py`, `classify.py`, `framing.py`,
+    `pairing.py`, `physics.py`, `selftest.py`. Stdlib only.
+  - Self-test runs the whole pipeline against synthetic captures with known ground truth.
+- **Learned**
+  - ESP-IDF v6.1.1 toolchain and source tree are present and working
+    (`source ~/esp/esp-idf/export.sh`). PlatformIO has only the `native` platform installed —
+    do not plan around Arduino.
+  - numpy/pandas are **not** installed. Tools are stdlib-only by decision.
+  - TSOP4838 (AGC2) cannot resolve marks shorter than ~263 µs, i.e. **4800 baud and above is
+    invisible**. This is a hard limit on M1, see `docs/PLAN.md` §5.
+- **Blocked on** — TSOP4838 arrival for any sender-side measurement.
+- **Next** — Flash the firmware and prove the timing path with a known 38 kHz TV remote
+  (M1 step 1), which can be done with the VS1838B already wired, before the TSOP4838 lands.
+
+---
+
+## Archive
+
+_Nothing archived yet._
+
+---
+
+## Resume checklist for a new session
+
+1. Read this file, then `docs/PLAN.md` §2 (established facts) and §15 (milestones).
+2. `source ~/esp/esp-idf/export.sh && cd firmware && idf.py build` — confirm the toolchain still works.
+3. `python3 tools/selftest.py` — confirm the analysis pipeline is green.
+4. Pick up "Next concrete action" above.
+5. When you finish, **append a dated entry to the session log above** before committing.

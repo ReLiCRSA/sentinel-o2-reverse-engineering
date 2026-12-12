@@ -1,0 +1,22 @@
+# ESP-IDF build output
+build/
+managed_components/
+dependencies.lock
+.esp_idf_project_desc
+sdkconfig.old
+flash_args*
+
+# Bulk captures (unlabelled, large). Labelled blocks live in captures/labelled/ and ARE committed.
+captures/bulk/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

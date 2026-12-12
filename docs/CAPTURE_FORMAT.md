@@ -1,0 +1,122 @@
+# Capture file format
+
+The firmware (`firmware/`) and the analysis tools (`tools/capture_io.py`) both implement
+this format. If either changes, change this file in the same commit.
+
+---
+
+## File naming
+
+```
+captures/bulk/<name>.frames.csv          # raw captures, not committed
+captures/labelled/<name>.frames.csv      # labelled blocks that support a conclusion, committed
+captures/labelled/<name>.session.csv     # its session log, committed
+```
+
+A capture without a session log is worthless for pairing. Never edit a captured file; if it
+is wrong, re-capture.
+
+---
+
+## Frame file (`*.frames.csv`)
+
+Text, one record per line. Two kinds of line.
+
+### Comment / metadata lines — start with `#`
+
+Free-form for the operator. Recognised prefixes:
+
+```
+# CAPTURE,<name>,<fw_rev>,<utc_date>
+# HW,rx=<module>,gpio=<n>,mode=<rmt|edge>,idle_us=<n>
+# BOOT,t0_us=<us>
+# MARK,<n>,<t_us>
+# HB,<t_us>,<frame_count>
+# WARN,<text>,<t_us>
+```
+
+Everything else beginning with `#` is preserved verbatim and carried through by the tools.
+
+### Frame lines — start with `F`
+
+```
+F,<seq>,<t0_us>,<t1_us>,<n>,<d0>,<d1>,<d2>, ... ,<d(n-1)>
+```
+
+| Field | Meaning |
+|---|---|
+| `seq` | frame index since boot, monotonically increasing |
+| `t0_us` | µs since boot of the **first** edge in the frame |
+| `t1_us` | µs since boot of the **last** edge in the frame |
+| `n` | number of durations that follow; must equal the count of `d` fields |
+| `d...` | durations in µs, **signed**, alternating |
+
+**Sign convention (memorise this):**
+
+- `d > 0` → **MARK**: carrier present → receiver output line **LOW** (TSOP/VS output is active-low)
+- `d < 0` → **SPACE**: dark → receiver output line **HIGH**
+
+The first duration is a MARK. Signs must alternate; tools flag any frame that violates it.
+Durations come from a 1 µs tick, so ±1 carrier cycle (≈26 µs at 38 kHz) of jitter is normal —
+never compare durations exactly, always quantize (`tools/quantize.py`).
+
+---
+
+## Session log (`*.session.csv`)
+
+One row per MARK, written by the operator **while running the experiment**, on the laptop.
+
+```
+mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2,display_mv1,display_mv2,display_mv3,display_battery,note
+```
+
+| Column | Meaning |
+|---|---|
+| `mark` | matches the `# MARK,<n>` line in the frame file |
+| `sender` | `primary` / `backup` / `both` / `unknown` |
+| `state` | block name: `air`, `p40`, `air_spike_c1`, `air_spike_c2`, `air_spike_c3`, `miscal_40`, … |
+| `po2_ata_cN` | **known physical PO₂ applied to the cell in socket N**, in ATA (at 1 ATA ambient this equals the O₂ fraction) |
+| `display_ppo2` | ppO₂ shown by the original receiver (0.01 ata resolution) |
+| `display_mvN` | per-cell mV shown by the original receiver |
+| `display_battery` | battery reading exactly as shown (volts / percent / bars — record the unit in `note`) |
+| `note` | anything else, including units, settle time, distance, ambient light |
+
+Example:
+
+```csv
+mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2,display_mv1,display_mv2,display_mv3,display_battery,note
+0,both,air,0.209,0.209,0.209,0.21,11.4,11.6,11.2,7.86,baseline; settle 120s; 30cm dark room
+1,both,p40,0.400,0.400,0.400,0.40,21.8,22.1,21.6,7.85,held 90s after settle
+2,both,air_spike_c1,1.000,0.209,0.209,0.21,52.9,11.6,11.2,7.85,O2 into socket 1 for 60s; others flat
+```
+
+`tools/ingest.py` joins the two files on `mark`: frames between MARK *n* and MARK *n+1*
+belong to state *n*.
+
+---
+
+## Frame boundaries
+
+A frame ends when the line stays idle (SPACE) longer than the configured threshold:
+
+| Mode | Threshold | Note |
+|---|---|---|
+| RMT | `signal_range_max_ns` (default 60 ms) | RMT stops receiving when one level holds longer than this |
+| edge | `IDLE_GAP_US` (default 10 ms) | firmware-side frame split |
+
+If a frame is longer than the symbol buffer, the firmware emits a `# WARN,overflow` line.
+Any overflow means **the frame is truncated and must not be used for framing analysis.**
+
+---
+
+## Mandatory integrity checks before analysis
+
+Implemented in `tools/capture_io.py::validate()`; run them on every capture:
+
+1. `n` equals the number of duration fields.
+2. Signs alternate, starting with a MARK.
+3. `t1_us − t0_us` equals the sum of `|d|` within tolerance — a mismatch means the receiver
+   dropped time inside the frame (AGC dropout). See `docs/PLAN.md` §6.
+4. Frame symbol-count histogram is sharply peaked for a fixed-format protocol — a wide spread
+   means marks are being eaten.
+5. Repeated captures of an unchanged sender state produce identical decoded frames.

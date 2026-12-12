@@ -1,0 +1,68 @@
+menu "IR capture"
+
+    choice IR_MODE
+        prompt "Capture mode"
+        default IR_MODE_EDGE
+
+        config IR_MODE_EDGE
+            bool "Edge ISR (absolute timestamps) — ground truth mode"
+
+        config IR_MODE_RMT
+            bool "RMT RX (hardware symbol timing)"
+    endchoice
+
+    config IR_RX_GPIO
+        int "IR receiver data GPIO"
+        default 27
+        help
+            Output of the TSOP-style receiver. Must be an input-capable GPIO.
+            GPIO34-39 are input-only on ESP32 and have no internal pull-up: fine
+            for this signal because the IR module drives its own open collector,
+            but the module must be powered from 3V3 so its pull-up rail is 3.3 V.
+
+    config IR_MARK_GPIO
+        int "MARK button GPIO (falling edge, internal pull-up)"
+        default 21
+        help
+            Push button between this GPIO and GND. Pressing it stamps a
+            '# MARK,<n>,<t_us>,h' line into the capture so the operator can mark
+            physical state changes without touching the serial link.
+
+    config IR_IDLE_GAP_US
+        int "Frame idle gap threshold, microseconds"
+        default 10000
+        range 1000 2000000
+        help
+            Edge mode: the line held idle (SPACE / high) for longer than this ends
+            a frame. Generous on purpose — a too-small threshold splits frames,
+            a too-large one only makes frame boundaries lazy.
+
+    config IR_RMT_MAX_US
+        int "RMT mode: signal_range_max (idle threshold), microseconds"
+        default 60000
+        depends on IR_MODE_RMT
+        help
+            RMT ends reception when one level holds longer than this. Note each
+            RMT symbol maxes at 32767 us, so long idle is reported as several
+            same-level symbols; the firmware coalesces them back into one run.
+
+    config IR_MAX_RUNS
+        int "Max duration runs per frame"
+        default 512
+        range 32 4096
+        help
+            A frame that exceeds this is truncated and reported with a
+            '# WARN,overflow' line. Truncated frames must not be used for
+            framing analysis.
+
+    config IR_RING_SLOTS
+        int "Frame ring slots"
+        default 32
+        range 4 256
+
+    config IR_HEARTBEAT_S
+        int "Heartbeat interval, seconds (0 disables)"
+        default 10
+        range 0 3600
+
+endmenu
