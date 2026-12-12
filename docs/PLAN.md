@@ -180,7 +180,9 @@ M1 (§6), not an afterthought.
 - Short shroud over the lens: narrows field of view to the sender, cuts ambient
   false positives. Matte black backdrop; dim room; fixed distance/alignment.
 - WiFi disabled during capture (timing jitter + noise). CSV out UART0 @ 921600.
-- MARK button GPIO21 → GND (stamps `# MARK` lines without touching the data stream).
+- MARK button GPIO21 → GND (stamps `# MARK` lines without touching the data stream). Use a
+  proper momentary tactile switch: a hand-held jumper contact wobbles and double-triggers
+  (established 2026-12-12, `docs/SESSIONS.md`).
 
 ### Escalation ladder (if TSOP4838 proves inadequate)
 

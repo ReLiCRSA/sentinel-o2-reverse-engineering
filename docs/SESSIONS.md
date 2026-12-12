@@ -116,3 +116,9 @@ Addendum — MARK button tests (same night):
   path is fully proven.
 - Mark lines: `# MARK,<n>,<t_us>,h,unset` — source `h` (hardware button), state `unset`
   (soft-state commands unused), as designed.
+- **Root cause resolved (owner 2026-12-12):** truly 6 touches, made with a **hand-held jumper
+  GPIO21→GND, no button**. The circuit is correct (internal pull-up + direct short = intended
+  NEGEDGE trigger). The doubling is mechanical: hand-held jumper contact unseats/re-seats on a
+  ~1 s timescale, and each re-seat is a legitimate well-spaced falling edge — debounce cannot
+  fix it. **Action: mount a proper momentary tactile button on GPIO21→GND and retest** (6
+  presses → expect 6 marks); until then, hand-presses must be one firm single motion.

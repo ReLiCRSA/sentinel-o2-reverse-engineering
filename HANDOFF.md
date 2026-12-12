@@ -12,7 +12,7 @@
 | **Milestone** | **M1 bring-up step 1 done (bench): VS1838B→ESP32 timing chain verified — 1747 runs, worst deviation 13.1 µs < 1 carrier cycle @38 kHz** (M0 scaffold complete) |
 | **Next milestone** | M1 sender-side visibility checks (needs hardware) |
 | **Blocked on** | TSOP4838 delivery for any sender-side measurement |
-| **Next concrete action** | Bench follow-ups (all unblocked): (1) test the MARK button — touch GPIO21→GND, expect a `# MARK,` line (the bring-up capture logged 0 marks); (2) identify the TV remote used (446 µs cells — not NEC, not RC5) and capture a **known NEC remote** for ground truth; (3) align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600). Then on TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing → M4 pairing |
+| **Next concrete action** | Bench follow-ups (all unblocked): (1) mount a proper momentary **tactile button** GPIO21→GND (hand-held jumper double-fires from contact wobble — see SESSIONS 2026-12-12) and retest: 6 presses → 6 marks; (2) capture a **known NEC remote** for ground truth; (3) align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600). Then on TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing → M4 pairing |
 | **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
 
 ---
