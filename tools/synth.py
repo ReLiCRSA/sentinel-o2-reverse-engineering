@@ -30,9 +30,11 @@ class SynthGround:
     """Everything the generator knows and the selftest checks recovery against."""
     bit_us: float
     frames_per_state: int
-    id_byte: int
+    id_byte: int                          # primary sender ID
+    id_byte_backup: int                   # backup sender ID (two senders per MARK block)
+    gains_by_sender: dict               # sender -> cell gains (mV×10 per ATA)
     cells_mv10: list[int]                 # payload values in air (mV x 10)
-    cell_gains: list[float]               # counts (mV x 10) per ATA
+    cell_gains: list[float]               # primary gains, kept for stage 6 ground truth
     batt10: int
     crc_poly: int
     crc_init: int
@@ -63,21 +65,26 @@ def _po2_for_state(plan: SessionPlan, state: str) -> list[float]:
     raise KeyError(f"unknown state {state!r}")
 
 
-def cell_counts(plan: SessionPlan, cell: int, state: str) -> int:
+def cell_counts(plan: SessionPlan, cell: int, state: str,
+                sender: str = "primary") -> int:
     """True payload count for one cell field in one state (no noise)."""
     g = plan.ground
     po2 = _po2_for_state(plan, state)[cell]
-    return round(g.cell_gains[cell] * po2)
+    return round(g.gains_by_sender[sender][cell] * po2)
 
 
 def default_plan(frames_per_state: int = 60) -> SessionPlan:
-    gains = [480.0, 495.0, 512.0]          # mV×10 per ATA → 48.0/49.5/51.2 mV/ATA
+    gains_primary = [480.0, 495.0, 512.0]        # mV×10 per ATA → 48.0/49.5/51.2 mV/ATA
+    gains_backup = [523.0, 540.0, 556.0]         # distinct spread: the two senders must
+    # be separable by pairing exactly like the real primary/backup will be
     ground = SynthGround(
         bit_us=417.0,                      # ≈2400 baud
         frames_per_state=frames_per_state,
         id_byte=0xA5,
+        id_byte_backup=0x5A,
+        gains_by_sender={"primary": gains_primary, "backup": gains_backup},
         cells_mv10=[100, 104, 107],        # air readings, mV×10 (10.0..10.7 mV: in spec)
-        cell_gains=gains,
+        cell_gains=gains_primary,          # stage-6 ground truth = primary sender
         batt10=78,
         crc_poly=0x07,
         crc_init=0x00,
@@ -97,14 +104,14 @@ def default_plan(frames_per_state: int = 60) -> SessionPlan:
 
 
 def build_payload(ground: SynthGround, state: str, plan: SessionPlan,
-                  seq: int, rng: random.Random) -> bytes:
-    c = [cell_counts(plan, i, state) for i in range(3)]
+                  seq: int, rng: random.Random, sender: str = "primary") -> bytes:
+    c = [cell_counts(plan, i, state, sender) for i in range(3)]
     for i in range(3):                     # quantisation / ADC noise, ±2 counts
         c[i] += rng.randint(-2, 2)
     batt = ground.batt10 + rng.randint(-1, 1)
     flags = 0x08 if state.startswith("air_spike") else 0x00  # disagreement alarm
     payload = bytearray()
-    payload.append(ground.id_byte)
+    payload.append(ground.id_byte if sender == "primary" else ground.id_byte_backup)
     for v in c:
         payload.append((v >> 8) & 0xFF)
         payload.append(v & 0xFF)
@@ -161,31 +168,43 @@ def generate(plan: SessionPlan, seed: int = 1234) -> tuple[dict, list[SessionRec
 
     t = 1_000_000
     seq = 0
+    senders = sorted(plan.ground.gains_by_sender)
     for k, state in enumerate(ground.states):
         comments.append(f"# MARK,{k},{t},s,{state}")
         marks.append(Mark(index=k, t_us=t, source="s", state=state))
         po2 = _po2_by_state(plan, state)
-        mv_disp = [round(ground.cell_gains[i] * po2[i] / 10.0 + rng.uniform(-0.1, 0.1), 1)
-                   for i in range(3)]
-        # Sentinel displays ppO2 per cell, 1 decimal place
-        pp_disp_cell = [round(po2[i], 1) for i in range(3)]
-        session.append(SessionRecord(
-            mark=k, sender="primary", state=state,
-            po2_ata=list(po2),
-            display_ppo2=None,
-            display_ppo2_cell=pp_disp_cell,
-            display_mv=mv_disp,
-            display_battery=f"{ground.batt10 / 10:.1f}V",
-            note="synthetic",
-        ))
+        # docs/CAPTURE_FORMAT.md: one session row per sender per MARK — the
+        # OptoCom screen displays primary and backup mV side by side.
+        for sender in senders:
+            gains = ground.gains_by_sender[sender]
+            mv_disp = [round(gains[i] * po2[i] / 10.0 + rng.uniform(-0.1, 0.1), 1)
+                       for i in range(3)]
+            # Sentinel displays ppO2 per cell, 1 decimal place
+            pp_disp_cell = [round(po2[i], 1) for i in range(3)]
+            batt10 = ground.batt10 if sender == "primary" else ground.batt10 - 3
+            session.append(SessionRecord(
+                mark=k, sender=sender, state=state,
+                po2_ata=list(po2),
+                display_ppo2=None,
+                display_ppo2_cell=pp_disp_cell,
+                display_mv=mv_disp,
+                display_battery=f"{batt10 / 10:.1f}V",
+                note="synthetic",
+            ))
+        # interleave the two senders' broadcasts inside the block, as on the bench;
+        # each sender keeps its own sequence counter (real senders never share one)
+        per_sender_frames = {s: 0 for s in senders}
         for _ in range(ground.frames_per_state):
-            payload = build_payload(ground, state, plan, seq, rng)
-            runs = encode_uart8n1(payload, ground.bit_us, 20, ground.jitter_us, rng)
-            t0 = t + rng.randint(500, 2000)
-            total = sum(abs(d) for d in runs)
-            frames.append(Frame(seq=seq, t0_us=t0, t1_us=t0 + total, durations=runs))
-            seq += 1
-            t = t0 + total + rng.randint(8000, 15000)
+            for sender in senders:
+                payload = build_payload(ground, state, plan,
+                                        per_sender_frames[sender], rng, sender)
+                per_sender_frames[sender] += 1
+                runs = encode_uart8n1(payload, ground.bit_us, 20, ground.jitter_us, rng)
+                t0 = t + rng.randint(500, 2000)
+                total = sum(abs(d) for d in runs)
+                frames.append(Frame(seq=seq, t0_us=t0, t1_us=t0 + total, durations=runs))
+                seq += 1
+                t = t0 + total + rng.randint(8000, 15000)
     return ({"comments": comments, "frames": frames, "marks": marks,
              "frame_lines": len(frames)}, session)
 

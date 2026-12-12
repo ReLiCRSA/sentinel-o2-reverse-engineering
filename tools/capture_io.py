@@ -205,24 +205,30 @@ def group_contiguous(frames: list[Frame]) -> list[list[Frame]]:
     return groups
 
 
-def join_with_session(cap: dict, session: list[SessionRecord]) -> dict[int, SessionRecord]:
-    """Map frame seq -> session record, using MARK timestamps as block boundaries.
+def join_with_session(cap: dict, session: list[SessionRecord]) -> dict[int, list[SessionRecord]]:
+    """Map frame seq -> session records, using MARK timestamps as block boundaries.
 
-    A frame belongs to session record k when its t0 lies in
-    [mark_k.t_us, mark_{k+1}.t_us). Marks must be ordered by t_us; session records
-    are matched by their 'mark' column.
+    A frame belongs to block k when its t0 lies in [mark_k.t_us, mark_{k+1}.t_us);
+    it maps to *every* session row carrying that 'mark' value. The session log holds
+    one row per MARK per sender (docs/CAPTURE_FORMAT.md: primary + backup share a
+    MARK), so the result is a list, keyed effectively by (mark, sender) — a block with
+    two senders yields both rows, in file order. Marks must be ordered by t_us.
+    Sender attribution of individual frames is Stage C/D work (framing.find_sender_id,
+    pairing.group_frames_by_sender), not something the join can invent.
     """
     marks = sorted(cap["marks"], key=lambda m: m.t_us)
-    by_index = {r.mark: r for r in session}
-    mapping: dict[int, SessionRecord] = {}
+    by_index: dict[int, list[SessionRecord]] = {}
+    for r in session:
+        by_index.setdefault(r.mark, []).append(r)
+    mapping: dict[int, list[SessionRecord]] = {}
     for f in cap["frames"]:
-        chosen: SessionRecord | None = None
+        chosen: list[SessionRecord] | None = None
         for i, m in enumerate(marks):
             nxt = marks[i + 1].t_us if i + 1 < len(marks) else None
             if f.t0_us >= m.t_us and (nxt is None or f.t0_us < nxt):
                 chosen = by_index.get(m.index)
                 break
-        if chosen is not None:
+        if chosen:
             mapping[f.seq] = chosen
     return mapping
 
@@ -268,11 +274,17 @@ def main(argv=None) -> int:
         session = read_session(args.session)
         mapping = join_with_session(cap, session)
         per_state: dict[str, int] = {}
-        for rec in mapping.values():
-            per_state[rec.state] = per_state.get(rec.state, 0) + 1
+        seen: set[tuple] = set()
+        for recs in mapping.values():
+            for rec in recs:
+                key = (rec.mark, rec.sender)
+                if key not in seen:
+                    seen.add(key)
+                    per_state[rec.state] = per_state.get(rec.state, 0) + 1
         print(f"frames joined to session: {len(mapping)}/{len(cap['frames'])}")
+        print(f"session rows used: {len(seen)}")
         for state, cnt in sorted(per_state.items()):
-            print(f"  state {state}: {cnt} frames")
+            print(f"  state {state}: {cnt} sender rows")
     return 0 if not problems else 1
 
 

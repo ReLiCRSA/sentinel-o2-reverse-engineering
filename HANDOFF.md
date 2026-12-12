@@ -12,7 +12,7 @@
 | **Milestone** | **M1 bring-up step 1 done (bench): VS1838B→ESP32 timing chain verified — 1747 runs, worst deviation 13.1 µs < 1 carrier cycle @38 kHz** (M0 scaffold complete) |
 | **Next milestone** | M1 sender-side visibility checks (needs hardware) |
 | **Blocked on** | TSOP4838 delivery for any sender-side measurement |
-| **Next concrete action** | Bench follow-ups (all unblocked): (1) mount a proper momentary **tactile button** GPIO21→GND (hand-held jumper double-fires from contact wobble — see SESSIONS 2026-12-12) and retest: 6 presses → 6 marks; (2) capture a **known NEC remote** for ground truth; (3) align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600). Then on TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing → M4 pairing |
+| **Next concrete action** | Bench (small): mount a proper momentary **tactile button** GPIO21→GND (hand-held jumper double-fires from contact wobble — see SESSIONS 2026-12-12) and retest: 6 presses → 6 marks. My chores: align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600). Pre-M4 tools task (join/pairing per sender) is **DONE 2026-12-12** — selftest covers two interleaved senders end to end. NEC remote not needed (owner has none; Panasonic remote + planned loopback proof cover it, PLAN §16-1). On TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing (≥5 frame families, find sender IDs) → M4 pairing (`pairing.py --sender-id-offset`; session rows per sender per MARK) |
 | **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
 
 ---
@@ -82,6 +82,43 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 ---
 
 ## Session log (newest first)
+
+### 2026-12-12 (night 2) — no NEC remote needed; pre-M4 two-sender tooling implemented (PLAN §13-13 done)
+
+- **Done**
+  - Owner: **no NEC remote available.** Decision recorded (`docs/PLAN.md` §16-1): the
+    captured Panasonic remote fulfils the M1 bring-up role (it calibrates *our measurement
+    chain*); exact known-pattern ground truth moves to the §10 **loopback proof**
+    (`selftest/` RMT-TX target, not yet built). Two rows added to `docs/PROTOCOL.md` §2:
+    measurement chain ±1-cycle accuracy **confirmed (bench)**; remote family
+    (Kaseikyo/Panasonic, unit ≈446 µs measured vs 432–444 µs documented) **tentative** —
+    the observed lead-in (6T mark + 2T space) does not match the documented Kaseikyo
+    header (8T/4T), so family rests on the unit only.
+  - `tools/capture_io.py`: `join_with_session` now returns frame → **list** of session
+    rows (all rows sharing the MARK): the (mark, sender) dimension survives the join.
+  - `tools/pairing.py`: targets sender-prefixed (`primary:mv_cell1`, `backup:battery`, …);
+    new `group_frames_by_sender()` splits a MARK block's frames into per-sender streams —
+    cluster by sender-ID offset (from framing) or payload cluster, assign clusters to
+    senders by aggregate mean error of perfectly-pairing windows (hit-counts alone tie —
+    measured); CLI gained `--sender-id-offset`.
+  - `tools/synth.py` + `tools/selftest.py`: two interleaved synthetic senders (distinct IDs
+    0xA5/0x5A, distinct gains, own seq counters, one session row per sender per MARK);
+    stage 5 pairs and stage 6 physics-validates **each sender separately**; all green
+    (`python3 tools/selftest.py` → SELFTEST PASSED).
+  - `docs/CAPTURE_FORMAT.md`: example updated to the two-row-per-MARK form; "known gap"
+    note replaced by how the join + Stage C/D attribution actually work.
+- **Learned**
+  - A merged two-sender block **hides per-sender sequence counters** (counter steps 2 →
+    classified "varying"): the sender split must precede field classification — now proven
+    in selftest stage 4.
+  - Pairing limit (recorded): two senders with identical display rows in every state are
+    indistinguishable by values. The real primary/backup batteries are identical (2.8 V),
+    but their mV spreads differ, so pairing can label them — matching the earlier reasoning
+    that the mV screen, not the battery, labels primary vs backup.
+- **Blocked on** — unchanged: TSOP4838 arrival for sender-side measurements.
+- **Next** — tactile MARK button mounted + 6-press retest (expect 6 marks); `sdkconfig`
+  baud chore; when TSOP4838 lands: M1 sender checks → M2 → M3 (find sender IDs; expect
+  ≥5 frame families) → M4 pairing via `pairing.py --sender-id-offset`.
 
 ### 2026-12-12 (late) — MARK path proven; debounce raised 60→250 ms after observed chatter
 

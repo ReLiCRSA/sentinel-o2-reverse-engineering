@@ -122,3 +122,14 @@ Addendum — MARK button tests (same night):
   ~1 s timescale, and each re-seat is a legitimate well-spaced falling edge — debounce cannot
   fix it. **Action: mount a proper momentary tactile button on GPIO21→GND and retest** (6
   presses → expect 6 marks); until then, hand-presses must be one firm single motion.
+
+Addendum — NEC substitution (same night, owner):
+
+- Owner **has no NEC remote**. The Panasonic capture stands as the calibration of *our
+  measurement chain* (±1 carrier cycle, confirmed). Protocol-family note: quantized k-sequences
+  of the 47 frames are highly structured (fixed `+6T −2T` lead-in per frame, payload cells
+  {1T,2T} with occasional 3T merges, T ≈ 446 µs). That unit matches the documented
+  Panasonic/Kaseikyo family (432–444 µs), but the lead-in does **not** match the documented
+  Kaseikyo header (8T mark / 4T space) — family attribution stays *tentative*, exact model
+  unknown. Known-pattern ground truth is assigned to the `selftest/` loopback target (PLAN §10),
+  which requires no external remote. See `docs/PROTOCOL.md` §2 rows and `docs/PLAN.md` §16-1.

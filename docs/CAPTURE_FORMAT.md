@@ -88,16 +88,22 @@ other receivers or older logs.)
 both streams. Write **two rows sharing the same `mark` number**, one per sender
 (`sender=primary`, `sender=backup`), each carrying that sender's `display_mv1..3` and
 `display_battery`. The owner's set displays exactly these six mV values side by side on the
-OptoCom O₂-sending-unit screen. *Known gap:* `tools/capture_io.py`'s `join_with_session` keeps
-one record per MARK — keying it by `(mark, sender)` is the pre-M4 task in `docs/PLAN.md` §13-13.
+OptoCom O₂-sending-unit screen. `tools/capture_io.py`'s `join_with_session` maps every frame
+to **all** rows sharing its MARK (implemented 2026-12-12, `docs/PLAN.md` §13-13); the join
+cannot say which frame came from which sender — that is Stage C/D work
+(`framing.find_sender_id`, `pairing.group_frames_by_sender`, `pairing.py
+--sender-id-offset`), and pairing targets are sender-prefixed (`primary:mv_cell1`, …).
 
 Example:
 
 ```csv
 mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2_c1,display_ppo2_c2,display_ppo2_c3,display_mv1,display_mv2,display_mv3,display_battery,note
-0,both,air,0.209,0.209,0.209,0.21,0.21,0.21,13.1,13.3,12.9,7.8,baseline; settle 120s; 30cm dark room
-1,both,p40,0.400,0.400,0.400,0.40,0.40,0.40,25.3,25.6,25.0,7.8,held 90s after settle
-2,both,air_spike_c1,1.000,0.209,0.209,1.00,0.21,0.21,61.2,13.3,12.9,7.8,O2 into socket 1 for 60s; others flat
+0,primary,air,0.209,0.209,0.209,0.21,0.21,0.21,13.1,13.3,12.9,2.8,baseline; settle 120s; 30cm dark room
+0,backup,air,0.209,0.209,0.209,0.21,0.21,0.21,12.8,13.0,12.6,2.8,same block, read off OptoCom screen
+1,primary,p40,0.400,0.400,0.400,0.40,0.40,0.40,25.3,25.6,25.0,2.8,held 90s after settle
+1,backup,p40,0.400,0.400,0.400,0.40,0.40,0.40,24.7,25.1,24.4,2.8,same block
+2,primary,air_spike_c1,1.000,0.209,0.209,1.00,0.21,0.21,61.2,13.3,12.9,2.8,O2 into socket 1 for 60s; others flat
+2,backup,air_spike_c1,0.209,0.209,0.209,0.21,0.21,0.21,12.8,13.0,12.6,2.8,spike in the primary sender only — record which sender was spiked
 ```
 
 `tools/ingest.py` joins the two files on `mark`: frames between MARK *n* and MARK *n+1*

@@ -425,11 +425,18 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
     field), and is device presence carried on the link or receiver-cached? Test at M3: remove
     the TPM stick, look for a vanishing frame family. Consequence: **M3 expects ≥5 frame
     families/IDs** (4 online now) — separate O₂ vs HP vs TPM frames by pairing, do not assume.
-13. **Pre-M4 tools task:** log **one session row per sender per MARK** (primary + backup, each
-    with its own `display_mv1..3` / `display_battery`). `capture_io.join_with_session` currently
-    maps a MARK to a single record (`by_index = {r.mark: r}` — last row wins): make it key by
-    `(mark, sender)`, and prefix pairing targets per sender (`primary:mv_cell1`, `backup:mv_cell1`,
-    …). Keep `tools/selftest.py` green.
+13. **Pre-M4 tools task — DONE 2026-12-12:** log **one session row per sender per MARK**
+    (primary + backup, each with its own `display_mv1..3` / `display_battery`).
+    `capture_io.join_with_session` now maps each frame to **all** rows sharing its MARK
+    (sender dimension preserved); pairing targets are sender-prefixed
+    (`primary:mv_cell1`, `backup:mv_cell1`, …); `pairing.group_frames_by_sender` clusters a
+    block's frames into per-sender streams (by sender-ID offset from framing, or by payload
+    cluster) and assigns clusters to senders by aggregate pairing error. Selftest extended
+    (two interleaved synthetic senders, per-sender pairing + physics) and green.
+    **Known limit recorded:** two senders whose displayed values are identical in every state
+    cannot be told apart by pairing; and a merged multi-sender block hides per-sender sequence
+    counters (counter steps 2) — the sender split must precede field classification (selftest
+    stage 4 proves both).
 
 **Answered 2026-12-12 (owner, verified same day):** ppO₂ is displayed **per cell, 2 decimals**
 (`0.21` air, `0.40` at 40 %); mV is displayed **per cell, 1 decimal** (`13.1`); battery is
@@ -485,10 +492,13 @@ with the capture files and tool output that support it.
 
 ## 16. Immediate next actions
 
-1. **TV-remote bring-up** with the VS1838B already wired: flash `firmware/`,
-   capture a known NEC remote, verify timings quantize to the remote's known
-   bit pattern within ±1 carrier cycle. Proves the firmware/serial/analysis chain
-   before the real part arrives.
+1. **TV-remote bring-up** with the VS1838B already wired: **DONE 2026-12-12** — flashed
+   `firmware/`, captured 47 frames from a Panasonic remote; timings quantize within ±1
+   carrier cycle (see `docs/SESSIONS.md`). **Owner has no NEC remote (2026-12-12);**
+   substitution decision: the Panasonic remote (documented Kaseikyo-family unit ≈444 µs,
+   measured cliff 446 µs) calibrates *our measurement chain*, which is what this step was
+   for; exact known-pattern ground truth comes from the §10 **loopback proof** (`selftest/`
+   RMT-TX target), which needs no external remote at all.
 2. **Fill `data/displayed.csv`** with real displayed readings (per-cell mV to 1 dp, per-cell
    ppO₂ to 2 dp, battery volts to 1 dp) — formats are now known and cross-checked; what is
    still needed is an actual batch of readings from the set (air + 40 % + a spike if possible).

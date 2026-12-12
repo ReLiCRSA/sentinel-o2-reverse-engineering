@@ -19,7 +19,7 @@ from capture_io import Frame, join_with_session, read_capture, validate
 from classify import classify_capture, parse_uart8n1_runs
 from framing import (checksum_search, classify_fields, crc8, crc16,
                      find_sender_id, frame_length_report)
-from pairing import pair_states, window_value
+from pairing import group_frames_by_sender, pair_states, window_value
 from physics import CellState, run_tests, validate_display_mv, predicted_after_miscalibration
 from quantize import estimate_bit_time
 import synth
@@ -39,8 +39,13 @@ def stage1_integrity(plan) -> dict:
     problems = validate(cap["frames"])
     check("clean synthetic capture validates", not problems,
           problems[0] if problems else "")
-    check("frame count", len(cap["frames"]) == 3 * plan.ground.frames_per_state,
-          f"{len(cap['frames'])} frames")
+    check("frame count",
+          len(cap["frames"]) == 3 * plan.ground.frames_per_state * len(plan.ground.gains_by_sender),
+          f"{len(cap['frames'])} frames ({len(plan.ground.gains_by_sender)} senders interleaved)")
+    check("session log holds one row per MARK per sender",
+          len(session) == 3 * len(plan.ground.gains_by_sender)
+          and sorted({r.sender for r in session}) == sorted(plan.ground.gains_by_sender),
+          f"{len(session)} rows, senders {sorted({r.sender for r in session})}")
 
     # injected corruption must be caught: wall time ≠ summed durations (AGC dropout)
     corrupted = [Frame(seq=f.seq, t0_us=f.t0_us, t1_us=f.t1_us + 500,
@@ -116,25 +121,40 @@ def stage3_classify(cap, expected_t: float) -> float:
     return top["bit_us"]
 
 
-def stage4_framing(cap, bit_us: float, plan):
+def stage4_framing(cap, mapping, bit_us: float, plan):
     print("stage 4: framing + checksum (Stage C)")
+    byte_by_seq: dict[int, bytes] = {}
     byte_lists: list[bytes] = []
     for f in cap["frames"]:
         p = parse_uart8n1_runs(f.durations, bit_us)
         if p.ok:
+            byte_by_seq[f.seq] = bytes(p.payload_bytes)
             byte_lists.append(bytes(p.payload_bytes))
     rep = frame_length_report(byte_lists)
     check("fixed frame length 11", rep["fixed"] and rep["length"] == 11,
           f"hist {rep['hist']}")
 
-    # static block: air frames only — frozen-state rule must flag the seq counter
-    air_n = plan.ground.frames_per_state
-    air_frames = byte_lists[:air_n]
+    # static block: air frames, split by the first payload byte (the synthetic
+    # sender ID). The join alone cannot attribute frames to senders — every frame
+    # in a MARK block maps to *both* sender rows; sender attribution is Stage C/D
+    # work (find_sender_id / group_frames_by_sender).
+    air_bytes = [byte_by_seq[f.seq] for f in cap["frames"]
+                 if f.seq in byte_by_seq
+                 and any(r.state == "air" for r in mapping.get(f.seq, []))]
+    primary_ids = {plan.ground.id_byte}
+    air_frames = [b for b in air_bytes if b[0] in primary_ids]
+    check("air block split by sender ID byte (primary subset)",
+          len(air_frames) == plan.ground.frames_per_state, f"{len(air_frames)} frames")
     fields = classify_fields(air_frames)
     counter_offsets = [c["offset"] for c in fields
                        if c["kind"] in ("counter", "counter_increment")]
-    check("sequence counter found at offset 9", counter_offsets == [9],
+    check("sequence counter found at offset 9 (per-sender stream)", counter_offsets == [9],
           f"counters at {counter_offsets}")
+    mixed_fields = classify_fields(air_bytes)   # both senders merged: counter steps 2
+    check("merged air block hides the counters — sender split must precede field rules",
+          all(c["kind"] not in ("counter", "counter_increment")
+              for c in mixed_fields if c["offset"] == 9),
+          str([c["kind"] for c in mixed_fields if c["offset"] == 9]))
     check("cell fields seen as varying (ADC noise)",
           sum(1 for c in fields if c["kind"] == "varying") >= 3,
           str([c["offset"] for c in fields if c["kind"] == "varying"]))
@@ -157,93 +177,130 @@ def stage4_framing(cap, bit_us: float, plan):
     check("sender id field found at offset 0", ids == [0], str(ids))
 
 
-def stage5_pairing(cap, session, bit_us: float, plan):
-    print("stage 5: pairing against displayed values (Stage D)")
-    mapping = join_with_session(cap, session)
+def stage5_pairing(cap, session, mapping, bit_us: float, plan):
+    print("stage 5: pairing against displayed values, per sender (Stage D)")
+    check("join carries both sender rows per MARK block",
+          all(len(v) == 2 for v in mapping.values()) and len(mapping) == len(cap["frames"]),
+          f"{len(mapping)}/{len(cap['frames'])} frames joined, "
+          f"rows/frame {sorted({len(v) for v in mapping.values()})}")
+
     state_frames: dict[str, list[bytes]] = {}
     state_targets: dict[str, dict[str, float]] = {}
     for f in cap["frames"]:
-        rec = mapping.get(f.seq)
-        if rec is None:
+        recs = mapping.get(f.seq)
+        if not recs:
             continue
         p = parse_uart8n1_runs(f.durations, bit_us)
         if not p.ok:
             continue
-        state_frames.setdefault(rec.state, []).append(bytes(p.payload_bytes))
-        targets = state_targets.setdefault(rec.state, {})
-        for i, mv in enumerate(rec.display_mv):
-            if mv is not None:
-                targets[f"mv_cell{i + 1}"] = mv
-        if rec.display_battery:
-            import re
+        state = recs[0].state
+        state_frames.setdefault(state, []).append(bytes(p.payload_bytes))
+        targets = state_targets.setdefault(state, {})
+        for rec in recs:                     # targets are sender-prefixed
+            for i, mv in enumerate(rec.display_mv):
+                if mv is not None:
+                    targets[f"{rec.sender}:mv_cell{i + 1}"] = mv
+            if rec.display_battery:
+                import re
 
-            m = re.search(r"[\d.]+", rec.display_battery)
-            if m:
-                targets["battery"] = float(m.group())
-        for i, pp in enumerate(rec.display_ppo2_cell):
-            if pp is not None:
-                targets[f"ppo2_cell{i + 1}"] = pp
+                m = re.search(r"[\d.]+", rec.display_battery)
+                if m:
+                    targets[f"{rec.sender}:battery"] = float(m.group())
+            for i, pp in enumerate(rec.display_ppo2_cell):
+                if pp is not None:
+                    targets[f"{rec.sender}:ppo2_cell{i + 1}"] = pp
 
     check("all three states have frames",
           sorted(state_frames) == sorted(plan.ground.states),
           str(sorted(state_frames)))
 
-    results = pair_states(state_frames, state_targets, tol=0.5)
+    # split each state's frames into the two senders' streams (id offset 0 known
+    # from stage 4; on real captures framing.find_sender_id supplies it)
+    groups = group_frames_by_sender(state_frames, sorted(plan.ground.gains_by_sender),
+                                    state_targets, id_offsets=[0])
+    check("both senders' streams separated from the interleaved block",
+          sorted(groups) == sorted(plan.ground.gains_by_sender),
+          str({s: sum(len(v) for v in g.values()) for s, g in groups.items()}))
+    check("no primary frame leaked into the backup stream (ID byte agrees)",
+          all(b[0] == (plan.ground.id_byte if s == "primary" else plan.ground.id_byte_backup)
+              for s, g in groups.items() for v in g.values() for b in v))
+
+    # pair each sender's stream only against that sender's display rows
+    def targets_for(sender: str) -> dict[str, dict[str, float]]:
+        return {s: {k: v for k, v in tg.items()
+                    if k.startswith(f"{sender}:") or ":" not in k}
+                for s, tg in state_targets.items()}
+
+    results = {name: cands
+               for s, g in groups.items()
+               for name, cands in pair_states(g, targets_for(s), tol=0.5).items()}
     expected = {"mv_cell1": (1, 16, "big", 0.1),
                 "mv_cell2": (3, 16, "big", 0.1),
                 "mv_cell3": (5, 16, "big", 0.1)}
-    batt_hits = [c for c in results.get("battery", [])
-                 if c.window.offset == 7 and c.window.width == 8 and c.window.scale == 0.1
-                 and c.hit_ratio == 1.0]
-    check("battery field paired (@7 8b ×0.1)", bool(batt_hits),
-          f"top: {[str(c.window) for c in results.get('battery', [])[:3]]}")
+    for sender in sorted(groups):
+        batt_name = f"{sender}:battery"
+        batt_hits = [c for c in results.get(batt_name, [])
+                     if c.window.offset == 7 and c.window.width == 8
+                     and c.window.scale == 0.1 and c.hit_ratio == 1.0]
+        check(f"{sender} battery field paired (@7 8b ×0.1)", bool(batt_hits),
+              f"top: {[str(c.window) for c in results.get(batt_name, [])[:3]]}")
 
     # per-cell ppO2 display (1 decimal) — a weaker target than mV, but the same
-    # window must be found; tol covers the 0.05 rounding of the display
-    pp_targets = {s: {k: v for k, v in tg.items() if k.startswith("ppo2_")}
-                  for s, tg in state_targets.items()}
-    pp_results = pair_states(state_frames, pp_targets, tol=0.06)
-    for i, exp_off in enumerate((1, 3, 5)):
-        hits = [c for c in pp_results.get(f"ppo2_cell{i + 1}", [])
-                if c.window.offset == exp_off and c.window.width == 16
-                and c.window.endian == "big" and c.hit_ratio == 1.0]
-        check(f"ppo2_cell{i + 1} pairs through the same 16-bit window @{exp_off}",
-              bool(hits),
-              f"top: {[str(c.window) for c in pp_results.get(f'ppo2_cell{i + 1}', [])[:3]]}")
+    # windows must be found; tol covers the 0.05 rounding of the display
+    pp_results = {name: cands
+                  for sn, g in groups.items()
+                  for name, cands in pair_states(
+                      g, {s: {k: v for k, v in t.items()
+                              if k.startswith(f"{sn}:ppo2_")}
+                          for s, t in state_targets.items()}, tol=0.06).items()}
+    for sender in sorted(groups):
+        for i, exp_off in enumerate((1, 3, 5)):
+            hits = [c for c in pp_results.get(f"{sender}:ppo2_cell{i + 1}", [])
+                    if c.window.offset == exp_off and c.window.width == 16
+                    and c.window.endian == "big" and c.hit_ratio == 1.0]
+            check(f"{sender}:ppo2_cell{i + 1} pairs through the same 16-bit window "
+                  f"@{exp_off}", bool(hits),
+                  f"top: {[str(c.window) for c in pp_results.get(f'{sender}:ppo2_cell{i + 1}', [])[:3]]}")
 
     medians: dict[str, dict[str, float]] = {}
-    for name, exp in expected.items():
-        cands = results.get(name, [])
-        hit = any(c.window.offset == exp[0] and c.window.width == exp[1]
-                  and c.window.endian == exp[2] and c.window.scale == exp[3]
-                  and c.hit_ratio == 1.0 for c in cands)
-        check(f"{name} paired to @{exp[0]} 16b big (mV×10 encoding, scale ×0.1)", hit,
-              f"top: {[str(c.window) for c in cands[:3]]}")
-        for c in cands:
-            if (c.window.offset, c.window.width, c.window.endian, c.window.scale) == exp:
-                medians[name] = c.state_values
+    for sender in sorted(groups):
+        for name, exp in expected.items():
+            tname = f"{sender}:{name}"
+            cands = results.get(tname, [])
+            hit = any(c.window.offset == exp[0] and c.window.width == exp[1]
+                      and c.window.endian == exp[2] and c.window.scale == exp[3]
+                      and c.hit_ratio == 1.0 for c in cands)
+            check(f"{tname} paired to @{exp[0]} 16b big (mV×10 encoding, scale ×0.1)",
+                  hit, f"top: {[str(c.window) for c in cands[:3]]}")
+            for c in cands:
+                if (c.window.offset, c.window.width, c.window.endian,
+                        c.window.scale) == exp:
+                    medians[tname] = c.state_values
     return medians
 
 
 def stage6_physics(medians, plan):
     print("stage 6: differential physics (Stage E)")
     order = ["air", "air_spike_c1", "p40"]
-    cells = []
-    for i in range(1, 4):
-        m = medians.get(f"mv_cell{i}", {})
-        cells.append(CellState(air=m.get("air", 0), spike=m.get("air_spike_c1", 0),
-                               p40=m.get("p40", 0)))
-    rep = run_tests(cells, spiked_index=plan.spike_socket,
-                    rel_gain_tol=0.02, ratio_tol=0.03,
-                    predict_tol=3.0, zero_tol=1.0)
-    check("all physics tests pass on all cells (T1-T4 spiked, T5 flat)",
-          rep.all_passed,
-          "" if rep.all_passed else "\n".join(r.detail for r in rep.results if not r.passed))
-    truth = plan.ground.cell_gains[plan.spike_socket]
-    recovered = rep.gains_spike[plan.spike_socket]
-    err = abs(recovered - truth) / truth
-    check("spiked-cell gain recovered within 1 % of ground truth", err <= 0.01,
-          f"recovered {recovered:.2f}, truth {truth:.2f}, error {err * 100:.2f} %")
+    for sender, gains in sorted(plan.ground.gains_by_sender.items()):
+        cells = []
+        for i in range(1, 4):
+            m = medians.get(f"{sender}:mv_cell{i}", {})
+            cells.append(CellState(air=m.get("air", 0), spike=m.get("air_spike_c1", 0),
+                                   p40=m.get("p40", 0)))
+        rep = run_tests(cells, spiked_index=plan.spike_socket,
+                        rel_gain_tol=0.02, ratio_tol=0.03,
+                        predict_tol=3.0, zero_tol=1.0)
+        check(f"all physics tests pass on all {sender} cells (T1-T4 spiked, T5 flat)",
+              rep.all_passed,
+              "" if rep.all_passed else "\n".join(r.detail for r in rep.results
+                                                  if not r.passed))
+        truth = gains[plan.spike_socket]
+        recovered = rep.gains_spike[plan.spike_socket]
+        err = abs(recovered - truth) / truth
+        check(f"{sender} spiked-cell gain recovered within 1 % of ground truth",
+              err <= 0.01,
+              f"recovered {recovered:.2f}, truth {truth:.2f}, error {err * 100:.2f} %")
 
     # display-mV validation against the Aii spec
     plan_mv = plan.ground.cell_gains
@@ -280,10 +337,11 @@ def main() -> int:
     plan = synth.default_plan(frames_per_state=60)
 
     cap, session = stage1_integrity(plan)
+    mapping = join_with_session(cap, session)
     t_est = stage2_quantize(cap, plan.ground.bit_us)
     bit_us = stage3_classify(cap, plan.ground.bit_us)
-    stage4_framing(cap, bit_us, plan)
-    medians = stage5_pairing(cap, session, bit_us, plan)
+    stage4_framing(cap, mapping, bit_us, plan)
+    medians = stage5_pairing(cap, session, mapping, bit_us, plan)
     stage6_physics(medians, plan)
     stage7_truncation(plan)
 
