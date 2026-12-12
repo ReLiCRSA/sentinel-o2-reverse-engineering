@@ -78,11 +78,18 @@ mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2_c1,display_ppo2_
 | `po2_ata_cN` | **known physical PO₂ applied to the cell in socket N**, in ATA (at 1 ATA ambient this equals the O₂ fraction) |
 | `display_ppo2_cN` | ppO₂ shown by the original receiver **for cell N** — per cell, **2 decimal places** (e.g. `0.21`, `0.40`). Confirm it is the *measured* value, not the selected setpoint |
 | `display_mvN` | per-cell mV shown by the original receiver, **1 decimal** (e.g. `13.1`) |
-| `display_battery` | battery reading exactly as shown — the Sentinel set shows **volts with 1 decimal** (e.g. `7.8`) |
+| `display_battery` | battery reading exactly as shown — the OptoCom battery screen shows **volts per device** (owner's set: PO₂ senders `2.8`, HP senders `3.0`) |
 | `note` | anything else, including units, settle time, distance, ambient light |
 
 (The older single `display_ppo2` column is still accepted by `tools/capture_io.py` for
 other receivers or older logs.)
+
+**Two senders, one block.** Both O₂ senders broadcast continuously, so every block contains
+both streams. Write **two rows sharing the same `mark` number**, one per sender
+(`sender=primary`, `sender=backup`), each carrying that sender's `display_mv1..3` and
+`display_battery`. The owner's set displays exactly these six mV values side by side on the
+OptoCom O₂-sending-unit screen. *Known gap:* `tools/capture_io.py`'s `join_with_session` keeps
+one record per MARK — keying it by `(mark, sender)` is the pre-M4 task in `docs/PLAN.md` §13-13.
 
 Example:
 

@@ -414,20 +414,27 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
     sender counts or timestamps transmissions — a counter field candidate for M3.
     **2026-12-12 update:** partially answered — the owner's set does show a per-unit battery
     screen (integer %), but no "Rx OK"-style indicator was visible on it.
-12. **Battery-screen labels** `PY01` / `PY02` / `BB01` — **resolved as to kind 2026-12-12**:
-    the screen is under the **OptoCom menu** and shows the **battery voltage of each OptoCom
-    unit**, so the labels name **remote IR devices**, not internal packs (my interim "percent /
-    internal-pack" reading was wrong — retracted). Remaining sub-questions: (a) which **physical
-    unit** each label names — three battery-bearing OptoCom units vs two O2 senders means a
-    **third OptoCom device** exists (CO₂ monitor? HP/whip transmitter? other — depends on the
-    owner's variant); (b) the exact voltage values; (c) the OptoCom menu's O2-sending-unit screen
-    (mV, primary + backup — confirmed to exist): does it show 3 mV values per sender?
+12. ~~Battery-screen labels~~ — **resolved 2026-12-12 by owner transcription**: the OptoCom
+    battery screen lists **five devices** — `3xPO2` 2.8 V (primary 3-cell PO₂ sender), `BakPO2`
+    2.8 V (backup sender), `HP Dil` 3.0 V, `HP O2` 3.0 V, `TPM` 3.2 V greyed/offline (scrubber
+    temperature stick). My photo-derived `PY01`/`PY02`/`BB01` labels and %-values were misreads
+    — fully retracted. The OptoCom O₂ screen shows **6 mV values, 3 primary + 3 backup side by
+    side**. Residual questions: does the payload carry battery as volts (a 2.8–3.2 V-class
+    field), and is device presence carried on the link or receiver-cached? Test at M3: remove
+    the TPM stick, look for a vanishing frame family. Consequence: **M3 expects ≥5 frame
+    families/IDs** (4 online now) — separate O₂ vs HP vs TPM frames by pairing, do not assume.
+13. **Pre-M4 tools task:** log **one session row per sender per MARK** (primary + backup, each
+    with its own `display_mv1..3` / `display_battery`). `capture_io.join_with_session` currently
+    maps a MARK to a single record (`by_index = {r.mark: r}` — last row wins): make it key by
+    `(mark, sender)`, and prefix pairing targets per sender (`primary:mv_cell1`, `backup:mv_cell1`,
+    …). Keep `tools/selftest.py` green.
 
 **Answered 2026-12-12 (owner, verified same day):** ppO₂ is displayed **per cell, 2 decimals**
 (`0.21` air, `0.40` at 40 %); mV is displayed **per cell, 1 decimal** (`13.1`); battery is
-displayed per OptoCom unit as **volts** on the battery screen under the OptoCom menu
-(`PY01` / `PY02` / `BB01`) — the owner's same-day clarification of their photo reinstates the
-volts report (my interim "percent" transcription was wrong; see §13-12). Cross-checked against CCR Explorers' Sentinel teardown:
+displayed per OptoCom unit as **volts** on the OptoCom menu's battery screen — owner
+transcription 2026-12-12: `3xPO2` 2.8 V, `BakPO2` 2.8 V, `HP Dil` 3.0 V, `HP O2` 3.0 V, `TPM`
+3.2 V (offline, greyed). My photo-derived labels/percent readings were misreads — fully
+retracted; see §13-12. Cross-checked against CCR Explorers' Sentinel teardown:
 the secondary handset "shows ppO2 of each cell; pressing/holding the lower button displays
 milliVolt readings, directly off the cells". Physical consistency check: 13.1 is a plausible
 air mV (Aii spec: 9–14 mV) and an impossible ppO₂; 0.40 is a plausible 40 %-O₂ ppO₂ and an

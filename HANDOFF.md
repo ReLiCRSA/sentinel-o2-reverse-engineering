@@ -12,7 +12,7 @@
 | **Milestone** | **M0 — complete: repo scaffold, capture firmware builds, analysis pipeline self-test green** |
 | **Next milestone** | M1 — bring-up capture (needs hardware) |
 | **Blocked on** | TSOP4838 delivery for any sender-side measurement. The TV-remote timing check (M1 step 1) is **not** blocked — it can run today with the VS1838B already wired |
-| **Next concrete action** | Flash `firmware/` and capture a known 38 kHz TV remote (NEC timings must quantize within ±1 carrier cycle ≈ 26 µs). In parallel, ask the owner for: exact battery-voltage values of `PY01`/`PY02`/`BB01`; which **physical unit** each OptoCom label names (three battery units vs two O2 senders → what is the third?); whether the O2-sending-unit mV screen shows 3 readings per sender. Then: collect a batch of real displayed readings into `data/displayed.csv` |
+| **Next concrete action** | Flash `firmware/` and capture a known 38 kHz TV remote (NEC timings must quantize within ±1 carrier cycle ≈ 26 µs). Then the pairing batch: at each gas state log the **six mV values (primary + backup) + sender battery volts** as one session-CSV row per sender. Pre-M4: fix `join_with_session` to key by `(mark, sender)` (PLAN §13-13). Owner: file the photo as `docs/evidence/2026-12-12_battery_screen.jpg` |
 | **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
 
 ---
@@ -42,21 +42,23 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
    Physical cross-check (a value can only belong to one field — the two displays cannot be
    swapped): 13.1 mV is inside the Aii air band (9–14 mV) while 13.1 ata is an impossible
    ppO₂; 0.40 is a plausible 40 %-O₂ ppO₂ and an impossible mV.
-4a. **Battery is displayed per OptoCom unit, as voltage**, on a battery screen **under the
-   OptoCom menu**: three OptoCom units labelled `PY01` / `PY02` / `BB01` (owner 2026-12-12;
-   my first transcription of the owner's photo read the numbers as percents — retracted the
-   same day by the owner). Because these are **remote IR units**, their battery state must
-   ride their payloads → battery is a payload pairing target *confirmed to exist in some form*,
-   and the original "volts, 1 decimal (`7.8`)" report is reinstated. Open: exact voltage
-   values; which physical unit each label names (PLAN §13-12).
+4a. **The OptoCom battery screen lists five OptoCom devices with battery voltages** (owner
+   transcription from their set, 2026-12-12): `3xPO2` 2.8 V (primary 3-cell PO₂ sender),
+   `BakPO2` 2.8 V (backup sender), `HP Dil` 3.0 V, `HP O2` 3.0 V, `TPM` 3.2 V greyed out
+   (scrubber temperature stick, currently offline). My photo-derived labels `PY01`/`PY02`/`BB01`
+   and %-values were misreads — **fully retracted; only owner transcriptions are evidence**.
+   Each OptoCom unit runs a single 3 V-class cell (cf. Hollis ORI: one CR123). The main unit's
+   own battery (volts, `7.8`) is a *different* reading, unchanged.
    Bench watch-out: the primary handset shows *measured* AND *selected set-point* (teardown
    shows "SP – 0.4") — log the measured one.
-4b. **The OptoCom menu has an O2 Sending Unit screen showing just the mV readings, split
-   primary vs backup** (owner 2026-12-12). Consequences: the two-sender architecture is
-   confirmed on this device, and the *display itself labels* primary vs backup — pairing each
-   sender's payload fields against its labelled mV screen is direct; spike experiments remain
-   needed only for cell ordering *within* a sender. Session-log `sender` column
-   (`capture_io.SessionRecord`) and `framing.find_sender_id` already support per-sender pairing.
+4b. **The OptoCom O₂-sending-unit screen shows 6 mV values in one view: 3 primary (`3xPO2`) +
+   3 backup (`BakPO2`), side by side** (owner 2026-12-12). The set has **two complete 3-cell
+   senders = 6 cells**. Pairing: log one session-CSV row **per sender per MARK**
+   (`sender=primary`/`backup`, each with its own `display_mv1..3`); the six payload cell fields
+   then label by display alone, and spikes label sender × cell. Primary-vs-backup labelling
+   comes from the mV screen (the two PO₂ senders' battery readings are identical, 2.8 V).
+   `framing.find_sender_id` + the `sender` column support this; `join_with_session` needs a
+   pre-M4 fix to allow multiple rows per MARK (PLAN §13-13).
 5. **Available gas states (only these three):**
    - all cells in ambient air (0.209 ATA)
    - all cells held at 40 % O₂ (0.400 ATA)
@@ -80,6 +82,39 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 ---
 
 ## Session log (newest first)
+
+### 2026-12-12 (evening 4) — owner transcribes the OptoCom screens: five devices with battery volts; O₂ mV screen shows 6 values (3 primary + 3 backup)
+
+- **Done**
+  - Owner transcribed the OptoCom battery screen verbatim: `3xPO2` 2.8 V (primary 3-cell PO₂
+    sender), `BakPO2` 2.8 V (backup sender), `HP Dil` 3.0 V, `HP O2` 3.0 V, `TPM` 3.2 V
+    **greyed/offline** (scrubber temperature stick). **Full retraction of my photo-derived
+    labels `PY01`/`PY02`/`BB01` and %-values — both were misreads.** Rewrote: HANDOFF facts
+    4a/4b, `docs/PROTOCOL.md` §1 (four confirmed rows replacing three superseded ones),
+    `docs/PLAN.md` §13 (item 12 resolved, new item 13), `docs/CAPTURE_FORMAT.md` (per-sender
+    multi-row session convention), `docs/SESSIONS.md` logging rules.
+  - Owner transcribed the O₂-sending-unit mV screen: **6 mV values, 3 primary + 3 backup, same
+    screen side by side**.
+- **Learned**
+  - OptoCom device inventory on this set = **2 PO₂ senders + 2 HP senders + 1 temperature
+    stick** → M3 must expect **≥5 frame families/IDs** (4 online) and sort O₂ vs HP vs TPM
+    frames by pairing, never assume. This independently corroborates the teardown (OptCom
+    carries O₂-sensor + scrubber-temperature cabling; digital HP sensors) and mirrors
+    WO2014128231A1's package contents (pO₂ + tank pressure + scrubber status).
+  - The set runs **two complete 3-cell senders (6 cells total)**. The mV screen labels primary
+    vs backup for free; the two PO₂ senders' battery readings are identical (2.8 V), so battery
+    pairs as a value class but cannot label senders.
+  - Offline devices stay listed greyed-out with a cached battery value → presence is tracked per
+    device; likeliest mechanism = presence/absence of a per-ID frame family (testable at M3 by
+    removing the TPM stick).
+  - Each OptoCom unit appears to run a single 3 V-class cell (2.8–3.2 V) — matches the Hollis
+    ORI module ("single user-replaceable CR123").
+  - Process: second misread from the same photo in one day. **Standing rule: photo values enter
+    the docs only via owner transcription, never agent reading.**
+- **Blocked on** — unchanged: TSOP4838 arrival for sender-side measurements.
+- **Next** — pre-M4 tools task (PLAN §13-13): `join_with_session` must accept multiple session
+  rows per MARK keyed by `sender`, pairing targets sender-prefixed. Owner: file the photo as
+  `docs/evidence/2026-12-12_battery_screen.jpg`.
 
 ### 2026-12-12 (evening 3) — owner clarification: battery screen is **under the OptoCom menu** and shows **volts**; an O2-sending-unit mV screen (primary + backup) exists
 
