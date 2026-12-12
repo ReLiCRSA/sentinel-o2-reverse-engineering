@@ -1,25 +1,21 @@
-menu "IR loopback self-test"
+menu "Loopback IR self-test"
 
-    config ST_TX_GPIO
-        int "RMT TX GPIO (drive IR LED circuit)"
-        default 18
-
-    config ST_BIT_US
-        int "Bit time in microseconds (417 = 2400 baud)"
-        default 417
-        range 100 2000
-
-    config ST_GAP_US
-        int "Idle gap between frames, microseconds"
-        default 10000
-        range 1000 200000
-
-    config ST_CARRIER_HZ
-        int "Nominal carrier frequency (informational only)"
-        default 38000
+    config IR_TX_GPIO
+        int "IR LED drive GPIO"
+        default 4
         help
-            The RMT channel emits raw mark/space levels; the 38 kHz carrier is
-            produced by the external IR LED driver stage. This value is printed
-            in the startup banner so captures record what was assumed.
+            Drives the IR LED (via series resistor) with RMT carrier modulation.
+
+    config IR_CARRIER_HZ
+        int "Carrier frequency (Hz)"
+        default 38000
+
+    config IR_BIT_US
+        int "UART bit time (us) — 417 = 2400 baud"
+        default 417
+
+    config IR_TX_GAP_MS
+        int "Gap between transmitted frames (ms)"
+        default 80
 
 endmenu

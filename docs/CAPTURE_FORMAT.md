@@ -33,9 +33,13 @@ Free-form for the operator. Recognised prefixes:
 # MARK,<n>,<t_us>
 # HB,<t_us>,<frame_count>
 # WARN,<text>,<t_us>
+# F,<seq>,<t0_us>,<t1_us>,<n>,<durations...>
 ```
 
 Everything else beginning with `#` is preserved verbatim and carried through by the tools.
+`# F,...` is special: it is parsed as a frame line **and** kept as a comment — used by the
+`selftest/` loopback log, where every selftest line is a comment so the log is a legal
+capture file whether or not it also carries ordinary `F,` frames.
 
 ### Frame lines — start with `F`
 

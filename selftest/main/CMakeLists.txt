@@ -1,5 +1,3 @@
-idf_component_register(
-    SRCS "selftest_main.c"
-    INCLUDE_DIRS "."
-    PRIV_REQUIRES esp_driver_rmt
-)
+idf_component_register(SRCS "loopback_selftest.c"
+                       INCLUDE_DIRS "."
+                       REQUIRES esp_driver_rmt esp_driver_gpio esp_timer)

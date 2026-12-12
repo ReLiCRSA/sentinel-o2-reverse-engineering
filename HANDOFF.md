@@ -12,7 +12,7 @@
 | **Milestone** | **M1 bring-up step 1 done (bench): VS1838B→ESP32 timing chain verified — 1747 runs, worst deviation 13.1 µs < 1 carrier cycle @38 kHz** (M0 scaffold complete) |
 | **Next milestone** | M1 sender-side visibility checks (needs hardware) |
 | **Blocked on** | TSOP4838 delivery for any sender-side measurement |
-| **Next concrete action** | Bench (small): **seat the tactile switch** (breadboard or solder) — MARK tests 3–4 show the firmware path is clean but an unseated switch still throws occasional ghost edges (260–413 ms); optionally retest after seating (6 presses → 6 marks). My chores: align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600); build the `selftest/` loopback TX target (PLAN §10 ground truth, needs an IR LED on a spare GPIO). Pre-M4 tools task (join/pairing per sender) is **DONE 2026-12-12** — selftest covers two interleaved senders end to end. NEC remote not needed (owner has none; Panasonic remote + planned loopback proof cover it, PLAN §16-1). On TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing (≥5 frame families, find sender IDs) → M4 pairing (`pairing.py --sender-id-offset`; session rows per sender per MARK) |
+| **Next concrete action** | Bench (loopback, unblocked by owner's spare IR LED): wire LED (GPIO4 → anode, cathode → 150–220 Ω → GND; receiver stays GPIO27), flash `selftest/`, capture ~60 s, run the four acceptance checks (`selftest/README.md`) → tick PLAN §10 loopback box → reflash `firmware/`. Bench (small): **seat the tactile switch** (breadboard/solder) — ghost MARK edges trace to an unseated switch; optionally retest after seating. My chores: align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600). Pre-M4 tools task (join/pairing per sender) is **DONE 2026-12-12** — selftest covers two interleaved senders end to end. NEC remote not needed (owner has none; Panasonic remote + loopback target cover ground truth, PLAN §16-1). On TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing (≥5 frame families, find sender IDs) → M4 pairing (`pairing.py --sender-id-offset`; session rows per sender per MARK) |
 | **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
 
 ---
@@ -82,6 +82,31 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 ---
 
 ## Session log (newest first)
+
+### 2026-12-12 (late night 2) — `selftest/` loopback transmitter target built (owner has an IR LED)
+
+- **Done**
+  - New top-level `selftest/` ESP-IDF target (PLAN §layout, AGENTS rule 2 — the repo's
+    only transmit code, loud banner in code and README): RMT TX + 38 kHz carrier on
+    GPIO4 drives the IR LED; the same board captures on GPIO27 with the identical
+    edge-mode path; emits a fully tool-parseable log where every selftest line is a
+    comment: `# TXn,...` = per-frame ground truth (11-byte payload, CRC-8 0x07, ID A5,
+    known 417 µs bit), `# F,...` = captured frames, plus HB. Builds clean for esp32
+    (IDF v6 API: `rmt_new_tx_channel` + `rmt_apply_carrier` + simple-encoder callback;
+    merged runs emitted as symbol pairs because one 16-bit duration field cannot hold
+    a 26-bit UART run).
+  - `tools/capture_io.py`: `# F,` comment-frame lines now parse as frames (and stay
+    comments); documented in `docs/CAPTURE_FORMAT.md`; selftest stage 9 proves the
+    round trip (360/360 identical).
+  - `selftest/README.md`: wiring (LED + 150–220 Ω to GND, 20–30 cm from receiver),
+    run recipe, four acceptance checks (bit time known-answer, 8N1 cliff + polarity
+    must come out `carrier=0`, byte-exact payloads, AGC clipping visible not hidden).
+- **Learned** IDF v6 RMT renames (`clk_src`, `rmt_new_tx_channel`, no level encoder —
+  simple-encoder callback used) — recorded here so the next build does not re-learn it.
+- **Blocked on** bench step: owner wires the IR LED (which series resistor on hand?);
+  TSOP4838 sender-side work unchanged.
+- **Next** wire LED → flash `selftest/` → 60 s capture → run the four checks → tick
+  PLAN §10 loopback box → reflash `firmware/`.
 
 ### 2026-12-12 (late night) — MARK retest with tactile button: firmware path clean, switch needs seating
 

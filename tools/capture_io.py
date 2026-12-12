@@ -5,7 +5,9 @@ and every tool in this directory agree on it. If either side changes, change the
 
 Frame line:   F,<seq>,<t0_us>,<t1_us>,<n>,<d0>,<d1>,...   (n signed durations)
 Sign rule:    d > 0 = MARK (carrier present, line LOW);  d < 0 = SPACE (dark, line HIGH)
-Comment line: anything starting with '#'.
+Comment line: anything starting with '#'. A comment frame line '# F,...' is also parsed
+            as a frame (used by the selftest/ loopback log, where every selftest line
+            is a comment so the log stays a legal capture file in both builds).
 
 Logic lives in importable functions so tools/selftest.py can drive it (AGENTS.md rule 5).
 """
@@ -98,6 +100,8 @@ def read_capture(path: str) -> dict:
                 comments.append(line)
                 if line.startswith("# MARK,"):
                     marks.append(parse_mark_line(line))
+                elif line.startswith("# F,"):
+                    frames.append(parse_frame_line(line[2:]))
                 elif line.startswith("# WARN,overflow"):
                     if frames:
                         frames[-1].overflow = True

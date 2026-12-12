@@ -1636,8 +1636,11 @@ CONFIG_ESP_ROM_PRINT_IN_IRAM=y
 #
 # ESP-STDIO
 #
+# default:
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+# default:
 # CONFIG_ESP_CONSOLE_UART_CUSTOM is not set
+# default:
 # CONFIG_ESP_CONSOLE_NONE is not set
 # default:
 CONFIG_ESP_CONSOLE_UART=y
@@ -3483,13 +3486,17 @@ CONFIG_WL_SECTOR_SIZE=4096
 # end of Wear Levelling
 
 #
-# IR loopback self-test
+# Loopback IR self-test
 #
-CONFIG_ST_TX_GPIO=18
-CONFIG_ST_BIT_US=417
-CONFIG_ST_GAP_US=10000
-CONFIG_ST_CARRIER_HZ=38000
-# end of IR loopback self-test
+# default:
+CONFIG_IR_TX_GPIO=4
+# default:
+CONFIG_IR_CARRIER_HZ=38000
+# default:
+CONFIG_IR_BIT_US=417
+# default:
+CONFIG_IR_TX_GAP_MS=80
+# end of Loopback IR self-test
 # end of Component config
 
 # default:

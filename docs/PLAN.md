@@ -342,7 +342,7 @@ otherwise a draining pack will look like cell drift.
 - [ ] `g_spike ≈ g_global`; `Δ_spike/Δ_global ≈ 4.141`; predicted 40 % value matches; extrapolated zero ≈ 0.
 - [ ] Battery field identified (constant while cells move; pairs with the displayed battery reading; monotone decline over a long session; differs between primary and backup).
 - [ ] Primary and backup distinguished by an ID field (`framing.find_sender_id`), each stream with its own watchdog.
-- [ ] **Loopback proof:** a frame emitted by `selftest/` (RMT TX + IR LED) is captured and decoded by the `firmware/` build end to end, confirming bit time and polarity.
+- [ ] **Loopback proof:** a frame emitted by `selftest/` (RMT TX + IR LED) is captured and decoded by the `firmware/` build end to end, confirming bit time and polarity. *(target built 2026-12-12 — `selftest/` emits known frames + captures on the same board; bench run pending IR LED wiring, procedure in `selftest/README.md`)*
 - [ ] The mV display itself validates against the Aii spec (9–14 mV in air, ratios 1.914 and 4.785) before any calibration is built on it.
 
 ---

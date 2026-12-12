@@ -354,6 +354,27 @@ def main() -> int:
     check("1200-baud bit time recovered", abs(est2["best"].bit_us - 833.0) <= 17,
           f"recovered {est2['best'].bit_us:.1f} us")
 
+    # stage 5-adjacent plumbing: '# F,' comment-frame lines (selftest/ loopback logs
+    # keep every line a comment so the log is a legal capture file in both builds)
+    print("stage 9: '# F,' comment-frame lines parse as frames (loopback log format)")
+    import io
+    import tempfile
+    from capture_io import read_capture
+    with tempfile.NamedTemporaryFile("w", suffix=".frames.csv", delete=False) as fh:
+        for c in cap["comments"]:
+            fh.write(c + "\n")
+        for f in cap["frames"]:
+            fh.write(f"# F,{f.seq},{f.t0_us},{f.t1_us},{f.n},"
+                     f"{','.join(str(d) for d in f.durations)}\n")
+        path = fh.name
+    reparsed = read_capture(path)
+    check("comment-prefixed frames recovered identically",
+          len(reparsed["frames"]) == len(cap["frames"])
+          and all(a.durations == b.durations for a, b in zip(cap["frames"], reparsed["frames"])),
+          f"{len(reparsed['frames'])}/{len(cap['frames'])} frames")
+    import os
+    os.unlink(path)
+
     print()
     if FAILURES:
         print(f"SELFTEST FAILED: {len(FAILURES)} check(s): {', '.join(FAILURES)}")
