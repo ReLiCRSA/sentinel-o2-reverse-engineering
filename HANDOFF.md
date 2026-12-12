@@ -70,6 +70,52 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 
 ## Session log (newest first)
 
+### 2026-12-12 (late night) — patent provenance check: neither prior-art patent is VR/Sentinel; OptoCon documented in Hollis DG05 manual
+
+- **Done**
+  - Answered the owner's question: **neither WO2014128231A1 nor GB2427366A refers to VR
+    Technology, the Sentinel, or VMS.** Inventors: Arne Sieber (individual) and **Alexander
+    Roger Deas** (individual; later Open Safety Equipment — a different company). Keyword and
+    assignee searches (VR Technology / Closed Circuit Research / Hollis / Sentinel+infrared /
+    Optocon / "sending unit") found **no VR-era filing covering the IR link** — recorded with
+    date in `docs/PROTOCOL.md` §1.
+  - Read Kevin Gurr's (Sentinel designer) patent family: VR-era US9567047B2 (+2 continuations)
+    = variable-setpoint control + resource management; Avon-era US10792521B2 = multi-O₂-sensor
+    control using metadata in the sensor's own memory (unique id, install/calibration dates,
+    measurement history); US12789959B2 = O₂ consumption from loop pressure swings. **None
+    mentions infrared/OptoCon/sending units.** All logged in `docs/PROTOCOL.md` §1 with claim
+    citations.
+  - Mined two better-than-patent documentary sources and added them to `docs/PROTOCOL.md` §1:
+    - **Hollis DG05 user manual** (huishoutdoors.com): the link family is branded **OptoCon**
+      ("IR transmission of PO2/PC link – no wet connectors"); remote sending units exist in
+      **1-cell and 3-cell variants**; the receiver **auto-detects the device type** (`Xfunc`
+      `1xo2`/`3xo2`); status screen shows **per-remote battery**, an **"Rx OK"** transmit
+      indicator, and a **"factory service number"**.
+    - **Kevin Gurr's own Sentinel concept description** (therebreathersite.nl, "Sensor
+      polling"): the documented receiver voting algorithm (0.15/3.00 bar validity limits,
+      0.20 bar agreement outlier rule, average the enabled cells) — **closes the
+      median-vs-min open question** at receiver level. Cells are **Teledyne R-17D →
+      Vandagraph** galvanic (mini-jack), not Aii PSR — the mV display is a transimpedance
+      reading of a current-output cell.
+  - `docs/PLAN.md` §13: voting question closed; three **new open questions** added (service
+    number on the owner's set? device-class field in frames? battery/Rx-OK counters?).
+- **Learned**
+  - OptoCon is a *product family* spanning CCR electronics and Hollis dive computers — the
+    same IR senders pair with DG05 computers. Everything the DG05 shows per remote device
+    (battery, service number, Rx status) must exist **as fields in the broadcast payload**:
+    these are free pairing targets, potentially making primary-vs-backup identification a
+    display-pairing exercise instead of a gas experiment.
+  - Gurr's own fault rule — faulty cell = *"output substantially the same for a range of
+    different oxygen contents"* (US10792521B2 claim 16) — is the manufacturer's statement of
+    the differential method our gas blocks already implement (our `physics.py` T5 flatness
+    check is the bench equivalent).
+  - No document anywhere gives OptoCon's bit time, framing, or checksum. Prior-art status of
+    WO/GB unchanged: inspiration + candidate structure, not evidence.
+- **Blocked on** — unchanged: TSOP4838 arrival for sender-side measurements.
+- **Next** — flash `firmware/` + TV-remote bring-up (unchanged); plus ask the owner: does the
+  handset/OptoCon screen show a **factory service number** per sending unit, and what battery
+  screen text appears per unit? Both are direct pairing targets.
+
 ### 2026-12-12 (night) — display resolutions corrected; patents read in full; polarity handled
 
 - **Done**

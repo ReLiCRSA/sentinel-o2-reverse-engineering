@@ -389,13 +389,26 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
    (Secondary vs iSec matters too: the older "dumb" secondary is analogue with a coin-adjusted
    calibration; the iSec is computer-based — which one pairs with the OptCom senders in use?)
 3. Any other displayed value (temperature, scrubber, alarms, tank pressure) — each is a field paired by arithmetic.
-5. Median vs min-of-three voting inside the **control loop** — the display shows per-cell
-   ppO₂, but the voted value the loop acts on is not displayed; still unresolvable with the
-   available gas states (§8).
+5. ~~Median vs min-of-three voting~~ — **answered by documentation** (not by our gas states):
+   the Sentinel receiver's actual algorithm is published (Gurr's own concept description):
+   disable cells outside 0.15–3.00 bar, disable the outlier when two cells agree within
+   0.20 bar, then **average the enabled cells**. Receiver-side; our monitor only needs to
+   reproduce or display around it. `docs/PROTOCOL.md` §1.
 6. PO₂ (ata) vs %O₂ in the payload — unresolvable at 1 ATA (§8). Display shows ata-style
-   values (`0.2`/`0.4`), which hints at ata but does not prove the payload's unit.
+   values (`0.21`/`0.40`), which hints at ata but does not prove the payload's unit.
 7. Does the sender transmit duplicated copies per burst (GB2427366 describes parallel copies)?
 8. Does the receiver's calibration persist, and can a single cell be calibrated alone?
+9. **New (from the Hollis DG05 manual):** the owner's set shows the Optocon **factory service
+   number** per sending unit (the DG05 does: "a factory service number (#10)")? If yes it is a
+   *third pairing target* — pairing a payload ID field against the displayed number would label
+   primary vs backup directly, without any gas experiment.
+10. **New:** do the frames carry a *device-type* field? The DG05 auto-detects what is plugged
+    into its Optocon port (`Xfunc` selects `1xo2` vs `3xo2` mode automatically), which implies
+    each Optocon transmission identifies its sender type. M3/M4 should look for a constant
+    device-class byte.
+11. **New:** is there per-sender "battery" AND a link-quality ("Rx OK") counter the set shows?
+    Battery per remote device is confirmed for the DG05 Optocon screen; "Rx OK" suggests the
+    sender counts or timestamps transmissions — a counter field candidate for M3.
 
 **Answered 2026-12-12 (owner, verified same day):** ppO₂ is displayed **per cell, 2 decimals**
 (`0.21` air, `0.40` at 40 %); mV is displayed **per cell, 1 decimal** (`13.1`); battery is
