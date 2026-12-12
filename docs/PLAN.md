@@ -27,12 +27,12 @@ transmit code in this repo is `selftest/`, a clearly-labelled loopback target.
 
 | Fact | Consequence |
 |---|---|
-| Device is a Sentinel-family CCR; its optical link is **OptCom** (infrared, replaced hard-wired cabling) | Target is an IR broadcast link, 38 kHz class |
+| Device is a Sentinel-family CCR; its optical link is **OptCom** — an IR transport that **replaces internal cabling**, not one cable: both the O2-sensor cable *and* the scrubber-temperature cable run over it (teardown) | Target is an IR broadcast link. **The link may carry several sender types** — identifying which frames are the O2 cells is an explicit decode step (pairing decides it), not an assumption. **No public OptCom specification exists** (old VR docs domain is dead); everything about its internals is measurement territory or prior-art inference |
 | Two senders: **primary and backup**, fully independent electronics | Two IDs / possibly two formats; two watchdogs |
 | Link is **simplex** — the sender never reacts to anything the handset does | No handshake/pairing/addressing to find. Field↔display pairing is permanent. No retransmit → self-synchronizing framing + staleness watchdog required |
 | **Calibration lives only on the receiver**; triggering it does not touch the sender | Payload is raw/uncalibrated. Our module owns per-cell coefficients |
-| Original receiver displays **ppO₂ per cell, 1 decimal place** (`0.2`, `0.4`) | per-cell readings confirmed; the display quantizes to 0.1 ata, so mV is the finer pairing target |
-| Original receiver displays **per-cell mV** | Physical ground truth for free → decode is *pairing*, not inference |
+| Original receiver displays **ppO₂ per cell, 2 decimal places** (`0.21`, `0.40`) | per-cell readings confirmed; strong secondary pairing target |
+| Original receiver displays **per-cell mV, 1 decimal place** (`13.1`) | Physical ground truth for free → decode is *pairing*, not inference; mV remains the primary target |
 | Original receiver displays **battery as volts, 1 decimal** (`7.8`) | battery field pairs by the same arithmetic — no need to disturb the battery |
 | Available gas states (only these): all cells in air (0.209 ATA); all cells at 40 % (0.400 ATA); one cell spiked with 100 % O₂ (1.000 ATA) while the others stay in air | Cannot hold cells at different levels simultaneously; cannot spike while loop is at 40 % |
 | Cells **may be matched** | Identification by *differential* stimulus only, never by gain spread |
@@ -65,22 +65,66 @@ Galvanic cells: absolute zero, linear in **partial pressure**, one-point calibra
 
 ## 4. Leading hypothesis (falsifiable, cheap to test)
 
-OptCom is most likely **not** a consumer remote protocol. Prior art in the same lineage:
+OptCom is most likely **not** a consumer remote protocol. Prior art in the same lineage
+(both patents read in full, 2026-12-12):
 
-- **WO2014128231A1** — rebreather IR link: *"UART asynchronous serial communication
-  protocol with 2400 BAUD. Logical 1 = infrared diode emits light for 0.42 ms at
-  38 kHz. Logical 0 = no light. Data package transmitted 0.5 to 2 times per s,
-  and includes: status of the rebreather, readings of pO₂ sensors, readings of
-  tank pressure sensors, reading of a CO₂ sensor, scrubber status, checksum."*
-- **GB2427366A** — infrared link between rebreather base unit and handsets:
-  *"All data is sent with CRC codes"*, multiple parallel copies of the same data.
+- **WO2014128231A1** (A. Sieber, 2013) — mouthpiece-HUD → secondary-HUD IR link. The
+  only prior art that states concrete *structure*:
+  - *"a UART asynchronous serial communication protocol with 2400 BAUD can be chosen"*;
+  - *"the infrared diode 49 emits light for 0.42 ms with a frequency of 38 kHz. When
+    transmitting a logical '0' no light is emitted"* → light-on = logical 1, mark =
+    0.42 ms ≈ **16 carrier cycles** at 38 kHz (comfortably above the TSOP4838 10-cycle
+    floor; at 4800+ baud the mark would drop under 8 cycles and start disappearing);
+  - cadence: *"the data package is transmitted in predefined intervals, preferable 0.5
+    to 2 times per s"* — one broadcast package, not a stream;
+  - one **combined** package for everything: *"Status of the rebreather / Readings of
+    pO₂ sensors / Readings of the tank pressure sensors / Reading of a CO₂ sensor /
+    Scrubber status / Checksum"*;
+  - claims generalize the carrier to **25 kHz … 500 kHz** and explicitly claim the
+    *unidirectional* (simplex) variant — OptCom's actual carrier could be outside the
+    38 kHz band; the 56 kHz probe part and the raw-photodiode escalation ladder stay
+    justified.
+  - engineering caveat: taken literally, light=idle-high means a byte like `0xFF` +
+    stop = ~3.75 ms of continuous light at 2400 baud — past the ~1.8 ms AGC-suppression
+    window of TSOP-class receivers. If OptCom idles the LED *off*, its bits/line are
+    inverted relative to the patent wording. `tools/classify.py` therefore tests
+    **both polarities** (`carrier=0` / `carrier=1`) and reports the ambiguity; CRC +
+    pairing (M3/M4) decide it, the 8N1 cliff alone cannot (selftest stage 3 proves
+    both readings are structurally valid).
+- **GB2427366A** (2005, withdrawn) — fault-tolerant rebreather; the link is described
+  at system level, not bit level:
+  - *"All data is sent with CRC codes to determine if any bit or bit combination is
+    corrupt up to a designed bit error run length"* → checksum on every datum, sized
+    against burst errors;
+  - the optical path is a bare **LED + photodiode broadcast** ("without any optical
+    cable"), alongside *wired* copies of the same data — receivers verify CRC and pick
+    a source; multiple parallel copies of data and of whole blocks;
+  - voting/validation is **receiver-side** (data verifiers vote, tag raw data, forecast
+    failed sensors) — consistent with the owner's fact that calibration/logic lives in
+    the receiver;
+  - voice/HUD channels use *"an asynchronous serial protocol such as that used in
+    RS232 or a PCM stream"* — again UART-family, no baud or framing detail given.
 
-**Working hypothesis:** 38 kHz carrier, UART-style 8N1 at ~1200–2400 baud,
-fixed-length CRC-checked payload, several frames per second, one format per sender.
+**Working hypothesis:** 38 kHz-class carrier, UART-style 8N1 at ~1200–2400 baud,
+fixed-length CRC-checked payload, several packages per second, one format per sender.
+Polarity (light = 1 vs light = 0) is an open parameter, carried explicitly.
 
 Tested first in M2 because it is cheap to test (`tools/classify.py` gives a
 validity-rate cliff for/against 8N1 at the estimated bit time). Nothing else in
 the plan depends on it being true.
+
+**Source hygiene (what the payload model is *not* based on):** no public OptCom
+specification exists. The synthetic payload in `tools/synth.py` (id + 3×16-bit
+cells + battery + flags + counter + CRC8) is a **straw man** — a self-consistent
+target with known ground truth so the analysis pipeline can be proven end to end.
+Its field list is suggested by (a) what the handset displays and (b) the patent
+descriptions above; it is not claimed as OptCom's actual structure. If the real
+payload differs, the pipeline must still work — that is the point of the harness.
+Note also that the Sentinel teardown shows OptCom replacing *two* cables (O2
+sensors **and** scrubber temperature), and WO2014128231 puts *all* sensor readings
+in *one* package — so the real design may be one frame type carrying everything,
+or separate senders per subsystem. M1–M3 must establish which; a temperature-like
+field that pairs with no display is a clue either way.
 
 ---
 
@@ -229,7 +273,7 @@ pass before any change to `tools/` is committed.
 | ingest/validate | `capture_io.py`, `ingest.py` | parse, integrity checks, join frames ↔ session log via MARKs, split per-state blocks |
 | A quantify | `quantize.py` | duration histogram → bit time. Scored by **residual per bit time (mad/T)**: raw residual always favours small candidates, and T/2, T/3 aliases always score *better* — normalising by T removes the bias. Never compare raw durations: TSOP output jitters ±1 carrier cycle (~26 µs) |
 | B classify | `classify.py` | byte-synchronous UART-8N1 resampling at candidate bit times; validity-rate cliff is the verdict. Also reports NEC-like mark/space and biphase signatures as rival families |
-| C framing | `framing.py` | fixed length, frozen-state field kinds (constant/counter/toggle/varying), two-sender disjoint-ID search, checksum sweep (CRC-8 0x07/0x31/0x1D/0x8D, CRC-16 0x8005/0x1021/reflected, XOR, additive) over every span. **M3 = a checksum matching every frame with zero misses** |
+| C framing | `framing.py` | fixed length, frozen-state field kinds (constant/counter/toggle/varying), two-sender disjoint-ID search, checksum sweep (CRC-8 0x07/0x31/0x1D/0x8D, CRC-16 0x8005/0x1021/reflected, XOR, additive) over every span. **M3 = a checksum matching every frame with zero misses.** If OptCom carries non-O2 senders (e.g. scrubber temperature), frame families must first be separated here; which family is the O2 stream is then *decided by pairing*, not assumed |
 | D pairing | `pairing.py` | payload windows (8/16-bit, both endiannesses, every offset, scales 1e-4…1e4) scored against displayed readings in **every labelled state** — multi-state matching makes coincidence essentially impossible |
 | E physics | `physics.py` | differential acceptance tests T1–T4 for the spiked cell + **T5 flatness** for the others; display-mV validation against Aii spec; calibration coefficients; miscalibration predictions |
 | harness | `synth.py`, `selftest.py` | synthetic ground-truth generator + full-pipeline self-test |
@@ -332,6 +376,7 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
 | Temperature drift between blocks masquerades as nonlinearity | One soaked session, ≥ 60 s settle, one-direction state order, log temperature if available |
 | Battery sag shifts sender ADC reference → all cell counts drift together | Long static capture at fixed gas; look for common-mode drift tracking the battery field; normalise |
 | Matched cells → no free labelling | Differential stimulus only (the whole §8 Stage D/E design assumes this) |
+| OptCom carries several sender types (O2 units **and** scrubber-temperature cable are OptCom-replaceable) → O2 frames mixed with other traffic | Separate frame families in M3 (structure + ID grouping + per-state field behaviour: a temperature field moves with scrubber use, not with gas states); pairing against mV/ppO₂ displays declares which family is the O2 stream |
 | Timing jitter ±1 carrier cycle (~26 µs) | Everything quantized to the bit time; tools never compare raw durations |
 | Cell aging invalidates stored coefficients | Calibration freshness stamp + recalibrate action (M5) |
 
@@ -341,8 +386,9 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
 
 1. Sender cadence (frames/s) — unknown until M1.
 2. Exact sender identity — Sentinel LSS Level 3 / Expedition / VMS Redbare / Hollis Explorer.
-3. Decimals on the displayed mV (`11` vs `11.4`) — sets payload LSB size.
-4. Any other displayed value (temperature, scrubber, alarms, tank pressure) — each is a field paired by arithmetic.
+   (Secondary vs iSec matters too: the older "dumb" secondary is analogue with a coin-adjusted
+   calibration; the iSec is computer-based — which one pairs with the OptCom senders in use?)
+3. Any other displayed value (temperature, scrubber, alarms, tank pressure) — each is a field paired by arithmetic.
 5. Median vs min-of-three voting inside the **control loop** — the display shows per-cell
    ppO₂, but the voted value the loop acts on is not displayed; still unresolvable with the
    available gas states (§8).
@@ -351,12 +397,18 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
 7. Does the sender transmit duplicated copies per burst (GB2427366 describes parallel copies)?
 8. Does the receiver's calibration persist, and can a single cell be calibrated alone?
 
-**Answered 2026-12-12 (owner):** ppO₂ is displayed **per cell** with 1 decimal; battery is
-displayed as **volts with 1 decimal**. Consequences: no voted ppO₂ on the display (a consensus
-field, if any exists, must be found by framing/pairing instead); the battery field can be
-paired from a single steady reading (`7.8 V` → pairs at scale ×0.1 with a payload byte holding
-V×10 — the same encoding the synthetic harness uses); ppO₂ at 0.1 ata resolution is a *weak*
-pairing target (in a spike state two cells both read `0.2`), so mV remains the primary target.
+**Answered 2026-12-12 (owner, verified same day):** ppO₂ is displayed **per cell, 2 decimals**
+(`0.21` air, `0.40` at 40 %); mV is displayed **per cell, 1 decimal** (`13.1`); battery is
+displayed as **volts, 1 decimal**. Cross-checked against CCR Explorers' Sentinel teardown:
+the secondary handset "shows ppO2 of each cell; pressing/holding the lower button displays
+milliVolt readings, directly off the cells". Physical consistency check: 13.1 is a plausible
+air mV (Aii spec: 9–14 mV) and an impossible ppO₂; 0.40 is a plausible 40 %-O₂ ppO₂ and an
+impossible mV — the two fields cannot be swapped. **Watch-out:** the *primary* handset shows
+both a *measured* and a *selected set-point* (teardown shows "SP – 0.4"); when logging `0.40`,
+confirm it is the measured cell value, not the selected setpoint. Consequences: the mV display
+has decimals → primary pairing target is finer than assumed; per-cell ppO₂ at 0.01 ata is a
+strong secondary target (in a spike state the two air cells display the same `0.21`, so ppO₂
+alone still cannot separate the two non-spiked fields — mV does).
 
 ---
 
@@ -400,8 +452,8 @@ with the capture files and tool output that support it.
    capture a known NEC remote, verify timings quantize to the remote's known
    bit pattern within ±1 carrier cycle. Proves the firmware/serial/analysis chain
    before the real part arrives.
-2. **Fill `data/displayed.csv`** with real displayed readings (per-cell mV, per-cell ppO₂ to
-   1 dp, battery volts to 1 dp) — ppO₂/battery formats are now known; what is still needed is
-   the mV decimals question and an actual batch of readings from the set.
+2. **Fill `data/displayed.csv`** with real displayed readings (per-cell mV to 1 dp, per-cell
+   ppO₂ to 2 dp, battery volts to 1 dp) — formats are now known and cross-checked; what is
+   still needed is an actual batch of readings from the set (air + 40 % + a spike if possible).
 3. On TSOP4838 arrival: wire per §5, run M1 visibility + cadence checks, then
    the §7 capture schedule.

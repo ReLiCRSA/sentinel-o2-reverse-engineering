@@ -31,8 +31,8 @@ Plan:
   <ordered list of blocks with expected anchors, e.g. air ≥120 s → p40 ≥90 s → air re-baseline>
 
 Blocks (one line per MARK, mirrored into <name>.session.csv):
-  mark 0  state=air          ppO2=…  mV=…/…/…  batt=…  settle … s
-  mark 1  state=p40          …
+  mark 0  state=air          ppO2=0.21/0.21/0.21  mV=13.1/13.3/12.9  batt=7.8  settle … s
+  mark 1  state=p40          ppO2=0.40/…          mV=…              batt=…
   …
 
 Observed:

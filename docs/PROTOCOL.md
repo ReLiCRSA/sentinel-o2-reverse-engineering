@@ -17,20 +17,25 @@ TSOP4838 delivery, see `HANDOFF.md`). That is expected and honest, not a gap to 
 
 | Claim | Tag | Evidence |
 |---|---|---|
-| Target is a Sentinel-family CCR (VR Systems / Hollis); its optical data link is called **OptCom** | strong | owner's device knowledge; Sentinel documentation describes OptCom as an infrared link replacing hard-wired handset cabling |
+| Target is a Sentinel-family CCR (VR Technology → VMS Redbare lineage); its optical data link is **OptCom** | strong | owner's device knowledge + CCR Explorers Sentinel teardown: *"OptCom is an Infrared (IR) technology to replace the hard-wired cabling"* |
+| OptCom replaces **multiple internal cables**, not just the O2 senders: the teardown lists both *"cable from o2 sensors into electronic pod"* and *"cable from scrubber (temperature) monitor to electronics"* | strong | CCR Explorers teardown (Wiring Loom section). Consequence: the link may carry **several sender types**; identifying the O2 frames is an explicit decode step (pairing decides it) |
+| **No public OptCom specification exists** — protocol internals are unknown, not documented | confirmed (searched 2026-12-12) | VR Systems docs domain (technologyindepth.com, hosted the "What is OptCom?" article) is now a parked placeholder; no spec found via web or patent search. Every encoding/payload claim below is therefore prior-art inference or measurement territory |
 | There are **two independent senders** (primary + backup), each broadcasting its own stream | strong | owner's device knowledge; each sending unit has its own cells, battery and IR emitter |
 | The link is **simplex** — the sender never reacts to the handset | confirmed (by owner, as fact) | stated by the device owner; consequence: no handshake or addressing exchange exists to find |
 | Calibration is performed **only on the receiver side**; the sender's payload is raw | confirmed (by owner, as fact) | stated by the device owner; consequence: our module must own per-cell coefficients |
-| The set displays **ppO₂ per cell, 1 decimal place** (no voted ppO₂ on the display) | confirmed (by owner, 2026-12-12) | owner statement; `docs/PLAN.md` §13 "Answered"; per-cell ppO₂ pairing exercised in selftest stage 5 |
+| The set displays **ppO₂ per cell, 2 decimal places** (`0.21` air, `0.40` at 40 %) | confirmed (by owner, 2026-12-12; cross-checked) | owner statement; consistent with CCR Explorers Sentinel teardown ("ppO2 of each cell is shown… lower button displays milliVolt readings"); physical check: 0.40 is a plausible ppO₂, an impossible mV |
+| The set displays **per-cell mV with 1 decimal** (`13.1`) | confirmed (by owner, 2026-12-12; cross-checked) | owner statement; 13.1 mV sits inside the Aii PSR air band (9–14 mV) and 13.1 ata is an impossible ppO₂ — the fields cannot be swapped |
 | The set displays **battery as volts, 1 decimal** | confirmed (by owner, 2026-12-12) | owner statement; battery pairing by arithmetic needs no battery disturbance (selftest stage 5: battery byte @7 pairs at scale ×0.1) |
+| No voted ppO₂ on the display (per-cell only) | strong | owner observation; a consensus field, if the sender carries one at all, must be found by framing/elimination |
 
 ## 2. Encoding hypothesis
 
 | Claim | Tag | Evidence |
 |---|---|---|
-| Carrier is in the 38 kHz class, mark = carrier present | strong | OptCom is an IR link using consumer-style IR components (prior art below); bench plan verifies with a known 38 kHz TV remote (M1 step 1) |
-| Encoding is **UART-style 8N1 at ~1200–2400 baud**, fixed-length CRC-checked payload, several frames per second | tentative | **WO2014128231A1** (rebreather IR data transfer): *"UART asynchronous serial communication protocol with 2400 BAUD. Logical 1 = infrared diode emits light for 0.42 ms at 38 kHz… Data package transmitted 0.5 to 2 times per s… includes status of the rebreather, readings of pO₂ sensors… checksum."* **GB2427366A**: *"All data is sent with CRC codes"*, parallel copies of the same data. To be tested by `tools/classify.py` validity cliff (M2) |
-| Payload carries: sender id, three galvanic cell readings, battery state, status/fault flags, sequence counter, checksum | tentative | inferred from what the original receiver displays (per-cell mV, ppO₂, battery) and from patent prior art; each field must be *paired* against a displayed value (M4) before being listed as strong |
+| Carrier is in the 38 kHz class, mark = carrier present | tentative (downgraded from strong 2026-12-12) | **not** documented for OptCom (no public spec). 38 kHz is the consumer IR standard used by the patent prior art below; WO2014128231A1's claims generalize carriers to **25–500 kHz**, so the carrier must be measured at M1. 0.42 ms mark ≈ 16 cycles at 2400 baud sits safely above the TSOP4838 10-cycle floor; ≥ 4800 baud marks fall under it. M1 step 1 calibrates at 38 kHz with a known remote; a 56 kHz probe part tests a different carrier |
+| Encoding is **UART-style 8N1 at ~1200–2400 baud**, fixed-length CRC-checked payload, broadcast packages 0.5–2×/s | tentative | **WO2014128231A1** (read in full 2026-12-12): *"a UART asynchronous serial communication protocol with 2400 BAUD can be chosen… emits light for 0.42 ms with a frequency of 38 kHz… The data package is transmitted in predefined intervals, preferable 0.5 to 2 times per s, and includes: Status of the rebreather / Readings of pO₂ sensors / Readings of the tank pressure sensors / Reading of a CO₂ sensor / Scrubber status / Checksum."* **GB2427366A**: *"All data is sent with CRC codes to determine if any bit or bit combination is corrupt up to a designed bit error run length"*; bare LED+photodiode broadcast without fibre; *"asynchronous serial protocol such as that used in RS232 or a PCM stream"*. **Prior art only — not OptCom documentation.** To be tested by `tools/classify.py` validity cliff (M2) |
+| Signalling polarity (light = 1 vs light = 0) is an **open parameter**; both are carried through the pipeline | tentative | WO2014128231A1 states light = logical 1 literally — but then idle-high idles the LED on and `0xFF`+stop ≈ 3.75 ms continuous light exceeds TSOP-class AGC suppression (~1.8 ms), so real implementations commonly invert. Complementation maps a UART to another structurally valid UART: the 8N1 cliff cannot decide polarity (proven in selftest stage 3); `classify.py` scans both (`carrier=0`/`carrier=1`), CRC (M3) and pairing (M4) decide |
+| Payload carries: sender id, three galvanic cell readings, battery state, status/fault flags, sequence counter, checksum | tentative (**straw man**, not a claim about OptCom) | assembled from (a) what the original receiver displays and (b) the patent descriptions above. `tools/synth.py` uses exactly this shape **as a known-ground-truth harness only**; the real payload is whatever M3/M4 measure. OptCom may instead carry one combined frame type (WO2014128231 puts all sensors in one package) or separate senders per subsystem (O2 units + scrubber temperature) |
 
 ## 3. Physical ground truth (gas and sensor) — this is what makes decoding testable
 
@@ -54,20 +59,22 @@ TSOP4838 delivery, see `HANDOFF.md`). That is expected and honest, not a gap to 
 
 1. Sender cadence (frames/s) and burst structure; are frames duplicated per burst (GB2427366 describes parallel copies)?
 2. Actual bit time — 1200 / 2400 / something else. If ≥ 4800 baud the TSOP4838 is deaf and we escalate parts.
-3. Decimals on the mV display (`11` vs `11.4`) — sets the payload LSB size.
-4. Any other displayed value (temperature, scrubber, alarms, tank pressure).
-5. Median vs min-of-three voting inside the **control loop** — the display shows ppO₂ per
+3. Any other displayed value (temperature, scrubber, alarms, tank pressure).
+4. Median vs min-of-three voting inside the **control loop** — the display shows ppO₂ per
    cell, but the voted value the loop acts on is not displayed; with gas states
    1.000/0.209/0.209 both candidate rules give the same answer. **Unresolvable** with the
    available states. Record, don't guess.
-6. ppO₂ (ata) vs %O₂ in the payload — indistinguishable at constant 1 ATA; the display's
-   ata-style values (`0.2`/`0.4`) hint at ata but do not prove the payload's unit.
-7. Exact sender variant (Sentinel LSS Level 3 / Expedition / VMS Redbare / Hollis Explorer).
+5. ppO₂ (ata) vs %O₂ in the payload — indistinguishable at constant 1 ATA; the display's
+   ata-style values (`0.21`/`0.40`) hint at ata but do not prove the payload's unit.
+6. Exact sender variant (Sentinel LSS Level 3 / Expedition / VMS Redbare / Hollis Explorer;
+   "dumb" analogue secondary vs iSec).
 
-**Answered 2026-12-12 (owner):** ppO₂ per cell at 1 decimal; battery as volts at 1 decimal.
-Note the consequence for pairing: at 0.1 ata resolution a spike state shows two cells both at
-`0.2`, so the **mV display is the primary pairing target** and per-cell ppO₂ is a corroborating
-weak target (selftest stage 5 covers both).
+**Answered 2026-12-12 (owner, cross-checked with the Sentinel teardown):** ppO₂ per cell at
+**2 decimals**; mV per cell at **1 decimal**; battery as volts at 1 decimal. Consequence for
+pairing: in a spike state the two air cells both display `0.21`, so ppO₂ alone still cannot
+separate the two non-spiked fields — **mV (1 dp) is the primary pairing target**, ppO₂ a strong
+secondary one. Bench watch-out: confirm a logged `0.40` is a *measured* cell value, not the
+*selected setpoint* (the primary handset shows both).
 
 ---
 
@@ -76,9 +83,10 @@ weak target (selftest stage 5 covers both).
 | Evidence | Supports |
 |---|---|
 | `python3 tools/selftest.py` output, 2026-12-12 | §4 pipeline claims (synthetic ground truth) |
-| WO2014128231A1, GB2427366A | §2 encoding hypothesis |
+| CCR Explorers, "Sentinel LSS Level 3 Teardown" (2012): OptCom definition, wiring-loom contents, secondary-handset ppO₂-per-cell + mV displays | §1 device/link facts, display resolutions |
+| WO2014128231A1, GB2427366A | §2 encoding hypothesis (**prior art, not OptCom docs**) |
 | Aii PSR-11-39-JD data sheet | §3 sensor band |
 | Vishay TSOP4838 datasheet + application notes | §4 hardware limits |
-| Owner statements (device facts 1–4 in §1) | §1, and the gas-state inventory in `docs/PLAN.md` §2 |
+| Owner statements (device facts in §1) | §1, and the gas-state inventory in `docs/PLAN.md` §2 |
 
 _No capture files yet — the first real capture updates this file in the same commit._

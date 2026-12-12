@@ -32,17 +32,27 @@ class UartParse:
     reason: str = ""
 
 
-def parse_uart8n1_runs(runs: list[int], bit_us: float) -> UartParse:
+def parse_uart8n1_runs(runs: list[int], bit_us: float,
+                       mark_is_zero: bool = True) -> UartParse:
     """Parse one frame record as UART 8N1 bytes.
 
     Byte-synchronous like a real UART receiver: every byte boundary is a real
-    edge (stop bit is SPACE, start bit is MARK), and the sampling phase RESETS
-    at each start bit. A run therefore never straddles a byte boundary, and
-    jitter can accumulate only across one byte (bounded well under half a bit).
+    edge (the stop bit and the start bit have opposite levels), and the sampling
+    phase RESETS at each start bit. A run therefore never straddles a byte
+    boundary, and jitter can accumulate only across one byte (bounded well under
+    half a bit).
 
-    Trailing idle stretched into the final SPACE run is capped to the stop bit
-    and discarded. A wrong bit time overshoots the 10-bit grouping or breaks the
-    start/stop structure — that is the cliff this stage's validity rate measures.
+    Polarity is NOT assumed: `mark_is_zero=True` reads carrier-on as the UART 0
+    bits (standard UART through an active-low demodulator output, the harness
+    convention); `mark_is_zero=False` reads carrier-on as the 1 bits, the
+    convention stated literally by WO2014128231 (*"Logical 1 = infrared diode
+    emits light"*). Both start the frame at the first MARK after idle; the
+    start/stop structure check flips with the mapping, so the wrong polarity
+    fails exactly like a wrong bit time does — that is the cliff too.
+
+    Trailing idle stretched into the final idle-level run is capped to the stop
+    bit and discarded. A wrong bit time overshoots the 10-bit grouping or breaks
+    the start/stop structure.
     """
     T = bit_us
     payload: list[int] = []
@@ -50,6 +60,7 @@ def parse_uart8n1_runs(runs: list[int], bit_us: float) -> UartParse:
     penalty = 0.0
     i = 0
     n = len(runs)
+    idle_bit = 1 if mark_is_zero else 0
 
     while i < n:
         if runs[i] < 0:
@@ -60,11 +71,14 @@ def parse_uart8n1_runs(runs: list[int], bit_us: float) -> UartParse:
         ok = True
         while len(bits) < 10 and i < n:
             d = runs[i]
-            bit = 0 if d > 0 else 1
+            if mark_is_zero:
+                bit = 0 if d > 0 else 1
+            else:
+                bit = 1 if d > 0 else 0
             acc = abs(d) + carry
             k = max(1, int(round(acc / T)))
             if len(bits) + k > 10:
-                if bit == 1:
+                if bit == idle_bit:
                     k = 10 - len(bits)   # stop bit + trailing idle
                     capped_idle = True
                 else:
@@ -75,13 +89,14 @@ def parse_uart8n1_runs(runs: list[int], bit_us: float) -> UartParse:
             penalty += abs(carry)
             i += 1
         if capped_idle:
-            # remaining duration of that SPACE run is idle: consume any idle runs
+            # remaining duration of that idle-level run is idle: consume idle runs
             while i < n and runs[i] < 0:
                 i += 1
         if not ok or len(bits) != 10:
             return UartParse(False, all_bits + bits, payload, penalty,
                              "byte grouping overshoots 10 bits")
-        if bits[0] != 0 or bits[9] != 1:
+        start_exp, stop_exp = (0, 1) if mark_is_zero else (1, 0)
+        if bits[0] != start_exp or bits[9] != stop_exp:
             return UartParse(False, all_bits + bits, payload, penalty,
                              f"start/stop violation (start={bits[0]}, stop={bits[9]})")
         byte = 0
@@ -122,19 +137,22 @@ def scan_uart(frames, lo_us: float = 100.0, hi_us: float = 2500.0,
     for T in seeds:
         fine = scan_histogram(hist, T * 0.97, T * 1.03, 0.1)
         for fc in fine[:3]:
-            parses = [parse_uart8n1_runs(f.durations, fc.bit_us) for f in frames]
-            ok = [p for p in parses if p.ok]
-            results.append({
-                "bit_us": fc.bit_us,
-                "baud": 1e6 / fc.bit_us,
-                "mad_us": fc.mad_us,
-                "valid_rate": len(ok) / len(parses),
-                "mean_penalty_us": (sum(p.penalty_us for p in parses)
-                                    / len(parses)),
-                "mean_bytes": (sum(len(p.payload_bytes) for p in ok) / len(ok))
-                              if ok else 0,
-                "bytes_hist": _hist(len(p.payload_bytes) for p in ok),
-            })
+            for mark_zero in (True, False):
+                parses = [parse_uart8n1_runs(f.durations, fc.bit_us, mark_zero)
+                          for f in frames]
+                ok = [p for p in parses if p.ok]
+                results.append({
+                    "bit_us": fc.bit_us,
+                    "baud": 1e6 / fc.bit_us,
+                    "mad_us": fc.mad_us,
+                    "polarity": "carrier=0" if mark_zero else "carrier=1",
+                    "valid_rate": len(ok) / len(parses),
+                    "mean_penalty_us": (sum(p.penalty_us for p in parses)
+                                        / len(parses)),
+                    "mean_bytes": (sum(len(p.payload_bytes) for p in ok) / len(ok))
+                                  if ok else 0,
+                    "bytes_hist": _hist(len(p.payload_bytes) for p in ok),
+                })
     results.sort(key=lambda r: (-r["valid_rate"], r["mad_us"]))
     return results
 
@@ -186,7 +204,7 @@ def classify_capture(cap: dict) -> dict:
     if top and top["valid_rate"] >= 0.9 and top["mad_us"] < 0.1 * T:
         verdict = (f"UART 8N1 hypothesis HOLDS: T={T:.1f} us "
                    f"(≈{top['baud']:.0f} baud), {top['valid_rate'] * 100:.0f} % of "
-                   f"frames parse as 8N1")
+                   f"frames parse as 8N1, polarity {top['polarity']}")
     elif top and top["valid_rate"] >= 0.5:
         verdict = (f"UART 8N1 partial: T={T:.1f} us, only "
                    f"{top['valid_rate'] * 100:.0f} % parse — suspect truncation "

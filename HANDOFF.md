@@ -12,7 +12,7 @@
 | **Milestone** | **M0 — complete: repo scaffold, capture firmware builds, analysis pipeline self-test green** |
 | **Next milestone** | M1 — bring-up capture (needs hardware) |
 | **Blocked on** | TSOP4838 delivery for any sender-side measurement. The TV-remote timing check (M1 step 1) is **not** blocked — it can run today with the VS1838B already wired |
-| **Next concrete action** | Flash `firmware/` and capture a known 38 kHz TV remote (NEC timings must quantize within ±1 carrier cycle ≈ 26 µs). In parallel: collect real displayed readings into `data/displayed.csv` and answer the open questions in `docs/PLAN.md` §13 (ppO₂ per-cell or voted? mV decimals? battery format?) |
+| **Next concrete action** | Flash `firmware/` and capture a known 38 kHz TV remote (NEC timings must quantize within ±1 carrier cycle ≈ 26 µs). In parallel: collect a batch of real displayed readings (mV 1 dp, ppO₂ 2 dp, battery volts 1 dp) into `data/displayed.csv` |
 | **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
 
 ---
@@ -33,14 +33,19 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
    → No handshake/pairing/addressing exchange to find. Payload meaning is permanent.
 2. **Calibration lives only on the receiver.** Triggering calibration does not touch the sender.
    → The sender's payload is raw/uncalibrated. Our module must own per-cell coefficients.
-3. **Original receiver displays ppO₂ per cell, 1 decimal place** (established 2026-12-12;
-   (e.g. `0.2`, `0.4`). At 0.1 ata resolution it is a *corroborating* pairing target, not the
-   primary one: in a spike state two cells both display `0.2`.
-4. **Original receiver displays per-cell mV.** ← the single most valuable fact: decoding is
-   *pairing a payload field against a displayed number*, not inference. (Still open: does the
-   mV display show decimals, `11` vs `11.4`?)
+3. **Original receiver displays ppO₂ per cell, 2 decimals** (`0.21`, `0.40`) — verified
+   2026-12-12. Strong secondary pairing target. In a spike state the two air cells both
+   display `0.21`, so ppO₂ alone cannot separate them; mV does.
+4. **Original receiver displays per-cell mV, 1 decimal** (`13.1`) ← the single most valuable
+   fact: decoding is *pairing a payload field against a displayed number*, not inference.
+   mV is the **primary** pairing target.
+   Physical cross-check (a value can only belong to one field — the two displays cannot be
+   swapped): 13.1 mV is inside the Aii air band (9–14 mV) while 13.1 ata is an impossible
+   ppO₂; 0.40 is a plausible 40 %-O₂ ppO₂ and an impossible mV.
 4a. **Original receiver displays battery as volts, 1 decimal** (e.g. `7.8`). The battery field
    pairs by arithmetic from a single steady reading — no need to disturb the battery.
+   Bench watch-out: the primary handset shows *measured* AND *selected set-point* (teardown
+   shows "SP – 0.4") — log the measured one.
 5. **Available gas states (only these three):**
    - all cells in ambient air (0.209 ATA)
    - all cells held at 40 % O₂ (0.400 ATA)
@@ -53,12 +58,62 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
    by pairing against the displayed battery reading.
 8. **Sensor:** Aii PSR-11-39-JD — 9–14 mV in air (0.209 ATA) → **43–67 mV per ATA**; ±2 % FS;
    T90 6 s; linear in partial pressure; absolute zero.
+9. **OptCom is a shared IR transport, and it has no public specification** (verified 2026-12-12).
+   The Sentinel teardown: *"OptCom is an Infrared (IR) technology to replace the hard-wired
+   cabling"* — and the loop's two cables (O2 sensors → electronic pod, scrubber temperature →
+   electronics) can **both** be replaced by it. So the IR link may carry **several sender
+   types**; which frames are the O2 cells must be established by framing + pairing, not assumed.
+   Our payload shape (id/cells/battery/flags/counter/CRC) is a labelled **straw man** for the
+   analysis harness — see `docs/PROTOCOL.md` §2.
 
 ---
 
 ## Session log (newest first)
 
+### 2026-12-12 (night) — display resolutions corrected; patents read in full; polarity handled
+
+- **Done**
+  - Owner supplied real readings (`0.40` ppO₂ at 40 %, `13.1` mV) and asked whether the two
+    were swapped. Verified **not swapped** by physics (13.1 is a valid air mV — Aii band
+    9–14 mV — and an impossible ppO₂; 0.40 is a valid ppO₂ and an impossible mV) and by the
+    CCR Explorers Sentinel teardown ("ppO2 of each cell is shown … lower button displays
+    milliVolt readings"). **Corrected the earlier claim: ppO₂ per cell = 2 decimals
+    (`0.21`/`0.40`), mV per cell = 1 decimal (`13.1`).** Updated `docs/PLAN.md` §2/§13,
+    `docs/PROTOCOL.md` §1, `docs/CAPTURE_FORMAT.md` (header + example rows), `docs/SESSIONS.md`
+    template, HANDOFF established facts 3/4/4a. Bench watch-out recorded: the primary handset
+    shows *measured* AND *selected* set-point ("SP – 0.4") — log the measured one.
+  - Read both prior-art patents in full (WO2014128231A1, GB2427366A) and wrote their concrete
+    structural content into `docs/PLAN.md` §4 and `docs/PROTOCOL.md` §2 (see Learned).
+  - `tools/classify.py`: UART parse no longer bakes in one polarity — `parse_uart8n1_runs`
+    takes `mark_is_zero`, `scan_uart` tests both mappings per candidate bit time and reports
+    `polarity` (`carrier=0`/`carrier=1`); verdict string includes it.
+  - `tools/selftest.py` stage 3: builds a complement-polarity capture from the same payloads
+    and checks (a) it re-parses with payloads recovered under `carrier=1`, (b) the *wrong*
+    mapping still parses structurally but yields different bytes — i.e. polarity is a real
+    ambiguity that only CRC (M3) / pairing (M4) can decide. `python3 tools/selftest.py` →
+    **SELFTEST PASSED** (now incl. 3 new stage-3 checks).
+- **Learned**
+  - WO2014128231A1's concrete claims: UART 2400 baud *choosable*; light = logical 1; mark
+    0.42 ms at 38 kHz = ~16 carrier cycles (safe vs TSOP's 10-cycle floor; ≥ 4800 baud would
+    break it); one combined package 0.5–2×/s with *status + pO₂ + tank pressure + CO₂ +
+    scrubber status + checksum*; simplex explicitly claimed; claims cover carriers **25–500 kHz**
+    — OptCom's real carrier is unmeasured territory, the 56 kHz probe stays justified.
+  - GB2427366A gives no bit-level detail: CRC on *all* data sized against burst-error runs,
+    bare LED+photodiode broadcast (no fibre), duplicate wired+optical copies, receiver-side
+    voting — consistent with owner's "calibration/logic live in the receiver" fact.
+  - Light/dark complementation maps a UART waveform to another *structurally valid* UART
+    (start/stop flip consistently, boundaries unchanged) — proven in selftest stage 3. The 8N1
+    cliff determines bit time, never polarity. If OptCom idles its LED off (likely — idling
+    on would burn power and trip AGC suppression on `0xFF`-like bytes), the harness polarity
+    `carrier=0` matches; the patent's literal wording is the opposite. Both are carried.
+  - Teardown wording (earlier today): OptCom replaces *two* loop cables (O2 sensors **and**
+    scrubber temperature) — recorded in facts §9; frame-family separation added to M3 plan.
+- **Blocked on** — unchanged: TSOP4838 arrival for sender-side measurements.
+- **Next** — unchanged: flash `firmware/`, TV-remote (NEC) bring-up with the VS1838B; collect
+  a batch of real displayed readings into `data/displayed.csv`.
+
 ### 2026-12-12 (evening) — display formats established: per-cell ppO₂ (1 dp), battery volts (1 dp)
+*(superseded the same night: ppO₂ is 2 dp, mV 1 dp — see entry above; battery fact stands)*
 
 - **Done**
   - Owner answered open questions: **ppO₂ is displayed per cell with 1 decimal**, **battery is

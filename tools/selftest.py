@@ -78,6 +78,41 @@ def stage3_classify(cap, expected_t: float) -> float:
     top = res["uart"][0]
     check("parse validity ≥ 99 %", top["valid_rate"] >= 0.99,
           f"valid {top['valid_rate'] * 100:.1f} % at T={top['bit_us']:.1f}")
+    check("polarity reported", top["polarity"] == "carrier=0", top["polarity"])
+
+    # Polarity is NOT decodable from structure alone: light/dark complementation
+    # maps a UART waveform to another structurally valid UART (start/stop swap
+    # consistently), only the payload semantics change. WO2014128231 states
+    # "Logical 1 = diode emits light" — opposite to the harness convention — so
+    # the pipeline must carry both candidates and let CRC/pairing (M3/M4) decide.
+    T = round(expected_t)
+    orig_payloads = [parse_uart8n1_runs(f.durations, expected_t).payload_bytes
+                     for f in cap["frames"]]
+    inv_frames = []
+    for f, pl in zip(cap["frames"], orig_payloads):
+        bits: list[int] = []
+        for byte in pl:                      # same payload, inverted signalling
+            bits.append(1)                   # start = light
+            bits.extend((byte >> b) & 1 for b in range(8))
+            bits.append(0)                   # stop = dark
+        runs: list[int] = []
+        for b in bits:
+            d = T if b else -T
+            if runs and runs[-1] * d > 0:
+                runs[-1] += d
+            else:
+                runs.append(d)
+        inv_frames.append(Frame(seq=f.seq, t0_us=f.t0_us,
+                                t1_us=f.t0_us + sum(abs(r) for r in runs),
+                                durations=runs))
+    ok1 = [parse_uart8n1_runs(f.durations, expected_t, False) for f in inv_frames]
+    check("complement-polarity capture recovers payloads as carrier=1",
+          all(p.ok for p in ok1) and [p.payload_bytes for p in ok1] == orig_payloads,
+          f"{sum(1 for p in ok1 if p.ok)}/{len(ok1)} parse")
+    ok0 = [parse_uart8n1_runs(f.durations, expected_t, True) for f in inv_frames]
+    check("polarity ambiguity confirmed (structure fits both, bytes differ)",
+          all(p.ok for p in ok0) and [p.payload_bytes for p in ok0] != orig_payloads,
+          "decided by CRC/pairing, not by classify")
     return top["bit_us"]
 
 
