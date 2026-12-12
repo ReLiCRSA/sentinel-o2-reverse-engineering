@@ -414,19 +414,20 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
     sender counts or timestamps transmissions — a counter field candidate for M3.
     **2026-12-12 update:** partially answered — the owner's set does show a per-unit battery
     screen (integer %), but no "Rx OK"-style indicator was visible on it.
-12. **New (2026-12-12, owner photo):** what do the battery-screen labels `PY01` / `PY02` /
-    `BB01` name? Tentative reading: the three documented internal packs (primary-handset
-    controller primary + secondary packs; secondary-handset battery). Decision-relevant:
-    if they name **internal** packs (all inside the electronics pod), the O2 senders may carry
-    **no user-visible battery field** and the battery pairing target must come from a
-    sender-specific screen; if they name **remote OptoCom devices**, their % values are payload
-    fields and the labels become pairing targets. Owner to confirm the screen's menu path and
-    whether a sender-unit screen exists.
+12. **Battery-screen labels** `PY01` / `PY02` / `BB01` — **resolved as to kind 2026-12-12**:
+    the screen is under the **OptoCom menu** and shows the **battery voltage of each OptoCom
+    unit**, so the labels name **remote IR devices**, not internal packs (my interim "percent /
+    internal-pack" reading was wrong — retracted). Remaining sub-questions: (a) which **physical
+    unit** each label names — three battery-bearing OptoCom units vs two O2 senders means a
+    **third OptoCom device** exists (CO₂ monitor? HP/whip transmitter? other — depends on the
+    owner's variant); (b) the exact voltage values; (c) the OptoCom menu's O2-sending-unit screen
+    (mV, primary + backup — confirmed to exist): does it show 3 mV values per sender?
 
 **Answered 2026-12-12 (owner, verified same day):** ppO₂ is displayed **per cell, 2 decimals**
 (`0.21` air, `0.40` at 40 %); mV is displayed **per cell, 1 decimal** (`13.1`); battery is
-displayed **per unit as integer percent** (owner photo the same day: `PY01 85 %`,
-`PY02 90 %`, `BB01 100 %` — the earlier "volts, 1 decimal" report is superseded, see §13-9/-12). Cross-checked against CCR Explorers' Sentinel teardown:
+displayed per OptoCom unit as **volts** on the battery screen under the OptoCom menu
+(`PY01` / `PY02` / `BB01`) — the owner's same-day clarification of their photo reinstates the
+volts report (my interim "percent" transcription was wrong; see §13-12). Cross-checked against CCR Explorers' Sentinel teardown:
 the secondary handset "shows ppO2 of each cell; pressing/holding the lower button displays
 milliVolt readings, directly off the cells". Physical consistency check: 13.1 is a plausible
 air mV (Aii spec: 9–14 mV) and an impossible ppO₂; 0.40 is a plausible 40 %-O₂ ppO₂ and an

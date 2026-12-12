@@ -16,6 +16,10 @@ Rules that apply to every block (from `docs/PLAN.md` §7 and AGENTS.md):
   before the first frame.
 - Read displayed values off the **original receiver** and write them down verbatim,
   including their units and decimals.
+- The set's **OptoCom menu** holds direct pairing targets: a **battery-voltage screen per
+  OptoCom unit** (`PY01` / `PY02` / `BB01`) and an **O2 Sending Unit screen** (mV only, split
+  primary vs backup). Log those readings against the matching `sender` value in the session
+  CSV — the display labels primary vs backup for free.
 
 ---
 
