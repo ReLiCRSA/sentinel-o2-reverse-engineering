@@ -9,10 +9,10 @@
 
 | | |
 |---|---|
-| **Milestone** | **M0 — complete: repo scaffold, capture firmware builds, analysis pipeline self-test green** |
-| **Next milestone** | M1 — bring-up capture (needs hardware) |
-| **Blocked on** | TSOP4838 delivery for any sender-side measurement. The TV-remote timing check (M1 step 1) is **not** blocked — it can run today with the VS1838B already wired |
-| **Next concrete action** | Flash `firmware/` and capture a known 38 kHz TV remote (NEC timings must quantize within ±1 carrier cycle ≈ 26 µs). Then the pairing batch: at each gas state log the **six mV values (primary + backup) + sender battery volts** as one session-CSV row per sender. Pre-M4: fix `join_with_session` to key by `(mark, sender)` (PLAN §13-13). Owner: file the photo as `docs/evidence/2026-12-12_battery_screen.jpg` |
+| **Milestone** | **M1 bring-up step 1 done (bench): VS1838B→ESP32 timing chain verified — 1747 runs, worst deviation 13.1 µs < 1 carrier cycle @38 kHz** (M0 scaffold complete) |
+| **Next milestone** | M1 sender-side visibility checks (needs hardware) |
+| **Blocked on** | TSOP4838 delivery for any sender-side measurement |
+| **Next concrete action** | Bench follow-ups (all unblocked): (1) test the MARK button — touch GPIO21→GND, expect a `# MARK,` line (the bring-up capture logged 0 marks); (2) identify the TV remote used (446 µs cells — not NEC, not RC5) and capture a **known NEC remote** for ground truth; (3) align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600). Then on TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing → M4 pairing |
 | **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
 
 ---
@@ -82,6 +82,29 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 ---
 
 ## Session log (newest first)
+
+### 2026-12-12 (night) — bench bring-up executed: timing measurement chain verified (M1 step 1)
+
+- **Done**
+  - Flashed `firmware/` (edge mode) to the ESP32 on `/dev/ttyUSB0` (port access via
+    `newgrp uucp` — the login session predates group membership) and captured 47 TV-remote
+    frames with the VS1838B: `captures/bulk/2026-12-12_vs1838b_tvremote.frames.csv`.
+  - First entry written in `docs/SESSIONS.md`.
+- **Learned**
+  - **M1 step 1 core claim holds:** worst per-run deviation from the 38 kHz carrier-cycle grid
+    = **13.1 µs < 1 cycle (26.3 µs)** over 1747 runs; `quantize.py` finds a clean cliff at
+    T = 446 µs, coverage 1.000, cells [1,2,3,6]T. Sensor→ISR→timestamp chain is accurate.
+  - The remote used is **not NEC and not RC5** (446 µs cells; consistent with Panasonic/Kasei
+    444 µs unit); `classify.py` finds no 8N1 fit — expected, and a useful negative control:
+    our classifier correctly rejects a non-UART protocol. A **known NEC remote** still needs
+    capturing for calibration ground truth.
+  - **MARK recorded 0 lines** — either MARK wasn't pressed during the run or GPIO21 wiring
+    needs checking (owner question).
+  - Console baud discrepancy: board ran at **115200** (committed `firmware/sdkconfig` predates
+    `sdkconfig.defaults`' 921600). Chore: regenerate/align sdkconfig. Tools don't care.
+- **Blocked on** — unchanged: TSOP4838 arrival for sender-side measurements.
+- **Next** — MARK button test; identify remote brand/model; capture a known NEC remote; sdkconfig
+  baud chore. Pairing-batch + `join_with_session` fix (evening-4 entry) unchanged as pre-M4 work.
 
 ### 2026-12-12 (evening 4) — owner transcribes the OptoCom screens: five devices with battery volts; O₂ mV screen shows 6 values (3 primary + 3 backup)
 

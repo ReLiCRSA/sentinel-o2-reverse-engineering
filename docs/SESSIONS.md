@@ -70,5 +70,35 @@ Next: <single concrete action>
 
 ## Session log
 
-_None yet — first entry will be the VS1838B TV-remote bring-up (M1 step 1), which proves
-the timing path with a known 38 kHz protocol before any real sender capture._
+### 2026-12-12 — VS1838B bench bring-up with a TV remote (M1 step 1): timing path verified
+
+Hardware: ESP32 (MAC c0:49:ef:ca:38:28) on USB0, firmware @ M0 build, **edge mode**
+(`CONFIG_IR_MODE_EDGE`), VS1838B on GPIO27 powered from 3V3, remote at ~20–30 cm, room light
+normal. Capture: `captures/bulk/2026-12-12_vs1838b_tvremote.frames.csv`.
+Console ran at **115200**, not 921600 — the committed `firmware/sdkconfig` predates
+`sdkconfig.defaults`'s 921600; align sdkconfig in a chore commit (harmless for the tools).
+
+Plan: capture ~10 remote presses; check run durations quantize to the carrier-cycle grid.
+
+Blocks: **no `# MARK` lines landed (0)** — either MARK (GPIO21→GND) was not pressed during
+this run or its wiring needs checking. Open question for the owner.
+
+Observed:
+- Heartbeat (`# HB`) fine; `frame_count=0` until presses began → sensor path live.
+- 47 frames, fixed-length families (runs: 35×11, 37×22, 39×13, 41×1), frame length ≈22.7 ms;
+  repeated presses of the same button produced near-identical frames.
+- Bit-time cliff (`quantize.py`): **T = 446.0 µs (≈2242 baud), coverage 1.000**; duration
+  clusters [1,2,3,6]T with clean gaps — no half-cells.
+- **M1 step 1 core check (`capture_io` + per-run test): worst deviation from the 38 kHz
+  carrier-cycle grid = 13.1 µs over 1747 runs — inside ±1 cycle (26.3 µs).** The
+  sensor→ISR→esp_timer measurement chain is accurate.
+- `classify.py`: **no clean 8N1 fit for this remote** (0 % validity) — expected for a TV
+  remote. 446 µs cells match neither NEC (562 µs) nor RC5 (889 µs half-bit); consistent with
+  Panasonic/Kasei's 444 µs unit. Remote model to be confirmed; a **known NEC remote** should
+  be captured for ground-truth calibration as originally planned.
+
+Files:
+- captures/bulk/2026-12-12_vs1838b_tvremote.frames.csv (bulk, not committed)
+
+Next: confirm the remote's brand/model; test the MARK button (touch GPIO21→GND, expect a
+`# MARK,` line); repeat bring-up with a known NEC remote.
