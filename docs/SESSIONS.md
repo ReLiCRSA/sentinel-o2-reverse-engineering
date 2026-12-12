@@ -93,12 +93,26 @@ Observed:
   carrier-cycle grid = 13.1 µs over 1747 runs — inside ±1 cycle (26.3 µs).** The
   sensor→ISR→esp_timer measurement chain is accurate.
 - `classify.py`: **no clean 8N1 fit for this remote** (0 % validity) — expected for a TV
-  remote. 446 µs cells match neither NEC (562 µs) nor RC5 (889 µs half-bit); consistent with
-  Panasonic/Kasei's 444 µs unit. Remote model to be confirmed; a **known NEC remote** should
-  be captured for ground-truth calibration as originally planned.
+  remote. 446 µs cells match neither NEC (562 µs) nor RC5 (889 µs half-bit). **Owner confirmed
+  (2026-12-12): Panasonic remote** — consistent with the Panasonic/Kasei 444 µs unit. A **known
+  NEC remote** should still be captured for ground-truth calibration as originally planned.
 
 Files:
 - captures/bulk/2026-12-12_vs1838b_tvremote.frames.csv (bulk, not committed)
 
 Next: confirm the remote's brand/model; test the MARK button (touch GPIO21→GND, expect a
 `# MARK,` line); repeat bring-up with a known NEC remote.
+
+Addendum — MARK button tests (same night):
+
+- **Test 1** (60 ms debounce): 68 `# MARK` lines — 56 gaps ≥ 300 ms are genuine taps, **11
+  bursts at 60–270 ms were switch chatter** slipping past the debounce. Fix: debounce raised
+  **60 ms → 250 ms** in `firmware/main/ir_capture.c` (real MARK spacing is seconds apart),
+  rebuilt and reflashed.
+- **Test 2** (250 ms debounce): **12 marks, all gaps 684–1275 ms — no chatter structure at
+  all.** Open question to owner: exactly how many physical taps were made (6 reported vs 12
+  recorded)? If truly 6, each tap double-fires ~700 ms apart → suspect the GPIO21 wire acting
+  as an antenna (verify the button actually shorts GPIO21 to a solid GND). If 12, the MARK
+  path is fully proven.
+- Mark lines: `# MARK,<n>,<t_us>,h,unset` — source `h` (hardware button), state `unset`
+  (soft-state commands unused), as designed.

@@ -131,7 +131,8 @@ static void IRAM_ATTR mark_isr(void *arg)
     (void)arg;
     static int64_t last_press_us;
     int64_t t = esp_timer_get_time();
-    if (t - last_press_us < 60000) {  /* 60 ms debounce */
+    if (t - last_press_us < 250000) {  /* 250 ms debounce: bench taps are >=300 ms apart;
+                                          60 ms let switch chatter through (2026-12-12) */
         return;
     }
     last_press_us = t;

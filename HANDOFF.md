@@ -83,6 +83,20 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 
 ## Session log (newest first)
 
+### 2026-12-12 (late) — MARK path proven; debounce raised 60→250 ms after observed chatter
+
+- **Done** MARK test: first run showed 11 chatter bursts (60–270 ms gaps) past the 60 ms
+  debounce → `mark_isr` debounce raised to **250 ms**, rebuilt, reflashed. Second run: 12
+  marks, all gaps ≥ 684 ms, zero chatter structure. Panasonic remote confirmed by owner
+  (matches the 444 µs Kasei-family unit).
+- **Learned** GPIO21 button interrupts + queue + print path work end-to-end (`h`/`unset`
+  fields as designed).
+- **Blocked on** nothing new; one open question: owner's actual tap count in test 2 (6 reported
+  vs 12 recorded). If truly 6, suspect floating GPIO21 wiring double-firing — verify a solid
+  GPIO21→GND short.
+- **Next** owner answers the tap-count question; known-NEC remote capture for calibration
+  ground truth.
+
 ### 2026-12-12 (night) — bench bring-up executed: timing measurement chain verified (M1 step 1)
 
 - **Done**
