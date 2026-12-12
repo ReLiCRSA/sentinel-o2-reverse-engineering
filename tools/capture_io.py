@@ -50,7 +50,8 @@ class SessionRecord:
     sender: str = "unknown"
     state: str = ""
     po2_ata: list[float | None] = field(default_factory=lambda: [None, None, None])
-    display_ppo2: float | None = None
+    display_ppo2: float | None = None            # single/voted value, if the set shows one
+    display_ppo2_cell: list[float | None] = field(default_factory=lambda: [None, None, None])
     display_mv: list[float | None] = field(default_factory=lambda: [None, None, None])
     display_battery: str = ""
     note: str = ""
@@ -131,6 +132,10 @@ def read_session(path: str) -> list[SessionRecord]:
                 state=(row.get("state") or "").strip(),
                 po2_ata=[fl("po2_ata_c1"), fl("po2_ata_c2"), fl("po2_ata_c3")],
                 display_ppo2=fl("display_ppo2"),
+                # the Sentinel set displays ppO2 per cell (1 decimal); a voted
+                # display_ppo2 column remains accepted for other receivers/older logs
+                display_ppo2_cell=[fl("display_ppo2_c1"), fl("display_ppo2_c2"),
+                                    fl("display_ppo2_c3")],
                 display_mv=[fl("display_mv1"), fl("display_mv2"), fl("display_mv3")],
                 display_battery=(row.get("display_battery") or "").strip(),
                 note=(row.get("note") or "").strip(),

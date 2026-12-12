@@ -33,9 +33,14 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
    → No handshake/pairing/addressing exchange to find. Payload meaning is permanent.
 2. **Calibration lives only on the receiver.** Triggering calibration does not touch the sender.
    → The sender's payload is raw/uncalibrated. Our module must own per-cell coefficients.
-3. **Original receiver displays ppO₂ to 0.01 ata** (e.g. `0.40`).
+3. **Original receiver displays ppO₂ per cell, 1 decimal place** (established 2026-12-12;
+   (e.g. `0.2`, `0.4`). At 0.1 ata resolution it is a *corroborating* pairing target, not the
+   primary one: in a spike state two cells both display `0.2`.
 4. **Original receiver displays per-cell mV.** ← the single most valuable fact: decoding is
-   *pairing a payload field against a displayed number*, not inference.
+   *pairing a payload field against a displayed number*, not inference. (Still open: does the
+   mV display show decimals, `11` vs `11.4`?)
+4a. **Original receiver displays battery as volts, 1 decimal** (e.g. `7.8`). The battery field
+   pairs by arithmetic from a single steady reading — no need to disturb the battery.
 5. **Available gas states (only these three):**
    - all cells in ambient air (0.209 ATA)
    - all cells held at 40 % O₂ (0.400 ATA)
@@ -52,6 +57,37 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 ---
 
 ## Session log (newest first)
+
+### 2026-12-12 (evening) — display formats established: per-cell ppO₂ (1 dp), battery volts (1 dp)
+
+- **Done**
+  - Owner answered open questions: **ppO₂ is displayed per cell with 1 decimal**, **battery is
+    displayed as volts with 1 decimal**.
+  - `docs/CAPTURE_FORMAT.md` session-log format extended: `display_ppo2_c1/c2/c3` replace the
+    single `display_ppo2` column (old column still accepted by the parser). `data/displayed.csv`
+    header updated to match.
+  - `tools/`: `capture_io.SessionRecord.display_ppo2_cell`, `synth.py` now simulates the
+    per-cell 1-dp display, `selftest.py` stage 5 gained three per-cell ppO₂ pairing checks, and
+    `pairing.py`'s scale ladder widened from {1e-3…1e3} to **1e-4…1e4 (1-2-5 per decade)**.
+    `python3 tools/selftest.py` → **SELFTEST PASSED** (all stage-5 targets pair through the
+    expected windows: cells @1/@3/@5 16b big, battery @7 8b ×0.1, ppO₂ at scale ×0.002).
+  - `docs/PLAN.md` §2/§11/§13 and `docs/PROTOCOL.md` §1/§5 updated (AGENTS.md rule 1: PLAN
+    changes recorded here).
+- **Learned**
+  - At 0.1 ata display resolution, ppO₂ is a **corroborating** pairing target, not a primary
+    one: in `air_spike_c1` two cells both display `0.2`, so ppO₂ alone cannot separate the two
+    non-spiked cell fields — the mV display (finer) remains the primary target. Recorded in
+    `docs/PROTOCOL.md` §5.
+  - A ppO₂ (ata) display paired against a mV×10 payload needs scale ≈ 2×10⁻⁴ — the old ladder
+    bottoming at 10⁻³ silently missed it (first selftest run: 3 FAILs with empty candidate
+    lists). Fixed and covered by checks.
+  - Battery pairing needs no battery disturbance after all: `7.8` display + a payload byte at
+    V×10 pairs at scale ×0.1 (already modelled in the harness).
+  - No voted ppO₂ exists on the display. If the sender carries a consensus/voted field at all,
+    it must be found by framing + elimination, not by pairing against a display value.
+- **Blocked on** — unchanged: TSOP4838 arrival for sender-side measurements.
+- **Next** — unchanged: flash `firmware/`, TV-remote (NEC) bring-up with the VS1838B; collect a
+  batch of real displayed readings (mV, incl. its decimals) into `data/displayed.csv`.
 
 ### 2026-12-12 (later) — M0 verification pass: self-test green, both firmware builds green
 

@@ -1,12 +1,12 @@
 """pairing — payload field ↔ displayed value pairing (pipeline Stage D).
 
-The original receiver displays per-cell mV and ppO2 to 0.01 ata. Because the link is
-simplex and calibration never touches the sender, a payload field that equals a
-displayed value (at the right scale) does so *permanently*. Decoding is therefore a
-search with known targets, not inference.
+The original receiver displays per-cell mV and per-cell ppO2 (1 decimal, ata).
+Because the link is simplex and calibration never touches the sender, a payload
+field that equals a displayed value (at the right scale) does so *permanently*.
+Decoding is therefore a search with known targets, not inference.
 
 For every byte window (8/16 bit, both endiannesses, every offset) and every scale
-(×1, ×10, ×100, ×1000), the candidate must hit the displayed value in *every*
+(1e-4 … 1e4), the candidate must hit the displayed value in *every*
 labelled gas state. Three or more independent states make a coincidental match
 essentially impossible — that is the point of the differential design.
 """
@@ -76,13 +76,16 @@ def pair_states(state_frames: dict[str, list[bytes]],
     state_frames : state -> decoded frame byte lists
     state_targets: state -> {target name -> displayed value}   (raw display units)
     Scale semantics: displayed_value = payload_value × scale. A payload holding mV×10
-    pairs with a mV display at scale 0.1; scales span ×0.001 … ×1000 so any sane
-    fixed-point encoding is covered.
+    pairs with a mV display at scale 0.1 and with a per-cell ppO2 (ata) display at
+    scale ≈ 2e-4; scales span 1e-4 … 1e4 (1-2-5 per decade) so any sane fixed-point
+    encoding is covered.
 
     Returns {target name -> candidates ranked by hit ratio then mean error}.
     A candidate is reported only when it hits ≥ min_hit_ratio of the states.
     """
-    scales = scales or [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
+    scales = scales or [s for decade in (-4, -3, -2, -1, 0, 1, 2, 3, 4)
+                        for s in (10.0 ** decade, 2.0 * 10.0 ** decade,
+                                  5.0 * 10.0 ** decade)]
     names = sorted({n for d in state_targets.values() for n in d})
     frame_lens = {len(b) for frames in state_frames.values() for b in frames}
     if not frame_lens:

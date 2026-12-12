@@ -67,7 +67,7 @@ never compare durations exactly, always quantize (`tools/quantize.py`).
 One row per MARK, written by the operator **while running the experiment**, on the laptop.
 
 ```
-mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2,display_mv1,display_mv2,display_mv3,display_battery,note
+mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2_c1,display_ppo2_c2,display_ppo2_c3,display_mv1,display_mv2,display_mv3,display_battery,note
 ```
 
 | Column | Meaning |
@@ -76,18 +76,21 @@ mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2,display_mv1,disp
 | `sender` | `primary` / `backup` / `both` / `unknown` |
 | `state` | block name: `air`, `p40`, `air_spike_c1`, `air_spike_c2`, `air_spike_c3`, `miscal_40`, … |
 | `po2_ata_cN` | **known physical PO₂ applied to the cell in socket N**, in ATA (at 1 ATA ambient this equals the O₂ fraction) |
-| `display_ppo2` | ppO₂ shown by the original receiver (0.01 ata resolution) |
+| `display_ppo2_cN` | ppO₂ shown by the original receiver **for cell N** — the Sentinel set displays ppO₂ per cell, **1 decimal place** (e.g. `0.2`, `0.4`) |
 | `display_mvN` | per-cell mV shown by the original receiver |
-| `display_battery` | battery reading exactly as shown (volts / percent / bars — record the unit in `note`) |
+| `display_battery` | battery reading exactly as shown — the Sentinel set shows **volts with 1 decimal** (e.g. `7.8`) |
 | `note` | anything else, including units, settle time, distance, ambient light |
+
+(The older single `display_ppo2` column is still accepted by `tools/capture_io.py` for
+other receivers or older logs.)
 
 Example:
 
 ```csv
-mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2,display_mv1,display_mv2,display_mv3,display_battery,note
-0,both,air,0.209,0.209,0.209,0.21,11.4,11.6,11.2,7.86,baseline; settle 120s; 30cm dark room
-1,both,p40,0.400,0.400,0.400,0.40,21.8,22.1,21.6,7.85,held 90s after settle
-2,both,air_spike_c1,1.000,0.209,0.209,0.21,52.9,11.6,11.2,7.85,O2 into socket 1 for 60s; others flat
+mark,sender,state,po2_ata_c1,po2_ata_c2,po2_ata_c3,display_ppo2_c1,display_ppo2_c2,display_ppo2_c3,display_mv1,display_mv2,display_mv3,display_battery,note
+0,both,air,0.209,0.209,0.209,0.2,0.2,0.2,11.4,11.6,11.2,7.8,baseline; settle 120s; 30cm dark room
+1,both,p40,0.400,0.400,0.400,0.4,0.4,0.4,21.8,22.1,21.6,7.8,held 90s after settle
+2,both,air_spike_c1,1.000,0.209,0.209,1.0,0.2,0.2,52.9,11.6,11.2,7.8,O2 into socket 1 for 60s; others flat
 ```
 
 `tools/ingest.py` joins the two files on `mark`: frames between MARK *n* and MARK *n+1*

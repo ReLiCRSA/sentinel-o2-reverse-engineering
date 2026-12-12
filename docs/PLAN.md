@@ -31,8 +31,9 @@ transmit code in this repo is `selftest/`, a clearly-labelled loopback target.
 | Two senders: **primary and backup**, fully independent electronics | Two IDs / possibly two formats; two watchdogs |
 | Link is **simplex** — the sender never reacts to anything the handset does | No handshake/pairing/addressing to find. Field↔display pairing is permanent. No retransmit → self-synchronizing framing + staleness watchdog required |
 | **Calibration lives only on the receiver**; triggering it does not touch the sender | Payload is raw/uncalibrated. Our module owns per-cell coefficients |
-| Original receiver displays **ppO₂ to 0.01 ata** (`0.40`) | Target output granularity; 0.01 ata ≈ 0.43–0.67 mV at cell gain |
+| Original receiver displays **ppO₂ per cell, 1 decimal place** (`0.2`, `0.4`) | per-cell readings confirmed; the display quantizes to 0.1 ata, so mV is the finer pairing target |
 | Original receiver displays **per-cell mV** | Physical ground truth for free → decode is *pairing*, not inference |
+| Original receiver displays **battery as volts, 1 decimal** (`7.8`) | battery field pairs by the same arithmetic — no need to disturb the battery |
 | Available gas states (only these): all cells in air (0.209 ATA); all cells at 40 % (0.400 ATA); one cell spiked with 100 % O₂ (1.000 ATA) while the others stay in air | Cannot hold cells at different levels simultaneously; cannot spike while loop is at 40 % |
 | Cells **may be matched** | Identification by *differential* stimulus only, never by gain spread |
 | Battery state cannot be easily changed | Identify battery field by elimination + pairing against the displayed battery reading |
@@ -229,7 +230,7 @@ pass before any change to `tools/` is committed.
 | A quantify | `quantize.py` | duration histogram → bit time. Scored by **residual per bit time (mad/T)**: raw residual always favours small candidates, and T/2, T/3 aliases always score *better* — normalising by T removes the bias. Never compare raw durations: TSOP output jitters ±1 carrier cycle (~26 µs) |
 | B classify | `classify.py` | byte-synchronous UART-8N1 resampling at candidate bit times; validity-rate cliff is the verdict. Also reports NEC-like mark/space and biphase signatures as rival families |
 | C framing | `framing.py` | fixed length, frozen-state field kinds (constant/counter/toggle/varying), two-sender disjoint-ID search, checksum sweep (CRC-8 0x07/0x31/0x1D/0x8D, CRC-16 0x8005/0x1021/reflected, XOR, additive) over every span. **M3 = a checksum matching every frame with zero misses** |
-| D pairing | `pairing.py` | payload windows (8/16-bit, both endiannesses, every offset, scales 0.001…1000) scored against displayed readings in **every labelled state** — multi-state matching makes coincidence essentially impossible |
+| D pairing | `pairing.py` | payload windows (8/16-bit, both endiannesses, every offset, scales 1e-4…1e4) scored against displayed readings in **every labelled state** — multi-state matching makes coincidence essentially impossible |
 | E physics | `physics.py` | differential acceptance tests T1–T4 for the spiked cell + **T5 flatness** for the others; display-mV validation against Aii spec; calibration coefficients; miscalibration predictions |
 | harness | `synth.py`, `selftest.py` | synthetic ground-truth generator + full-pipeline self-test |
 
@@ -312,7 +313,9 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
   watchdogs; if only one is heard, say so rather than silently substituting.
 - **Calibration persisted per cell** + recalibration action exposed (cells drift;
   coefficients are only as fresh as the last calibration).
-- Output: serial and/or OLED, ppO₂ to 0.01 ata; raw-field diagnostic view.
+- Output: serial and/or OLED, ppO₂ to 0.01 ata — finer than the OEM set's 0.1 dp per-cell
+  display (the calibration is computed internally from mV-resolution fields; the sensor's
+  ±2 % FS, ≈0.02–0.04 ata, is the real accuracy limit, not the display). Raw-field diagnostic view.
 
 ---
 
@@ -338,14 +341,22 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
 
 1. Sender cadence (frames/s) — unknown until M1.
 2. Exact sender identity — Sentinel LSS Level 3 / Expedition / VMS Redbare / Hollis Explorer.
-3. Is ppO₂ shown per cell or as one voted value (does a consensus field exist)?
-4. Decimals on the displayed mV (`11` vs `11.4`) — sets payload LSB size.
-5. Battery display format (volts/percent/bars + resolution). If volts with decimals, the battery field pairs by the same method and never needs disturbing.
-6. Any other displayed value (temperature, scrubber, alarms, tank pressure) — each is a field paired by arithmetic.
-7. Median vs min-of-three voting — unresolvable with available states (§8).
-8. PO₂ (ata) vs %O₂ in the payload — unresolvable at 1 ATA (§8).
-9. Does the sender transmit duplicated copies per burst (GB2427366 describes parallel copies)?
-10. Does the receiver's calibration persist, and can a single cell be calibrated alone?
+3. Decimals on the displayed mV (`11` vs `11.4`) — sets payload LSB size.
+4. Any other displayed value (temperature, scrubber, alarms, tank pressure) — each is a field paired by arithmetic.
+5. Median vs min-of-three voting inside the **control loop** — the display shows per-cell
+   ppO₂, but the voted value the loop acts on is not displayed; still unresolvable with the
+   available gas states (§8).
+6. PO₂ (ata) vs %O₂ in the payload — unresolvable at 1 ATA (§8). Display shows ata-style
+   values (`0.2`/`0.4`), which hints at ata but does not prove the payload's unit.
+7. Does the sender transmit duplicated copies per burst (GB2427366 describes parallel copies)?
+8. Does the receiver's calibration persist, and can a single cell be calibrated alone?
+
+**Answered 2026-12-12 (owner):** ppO₂ is displayed **per cell** with 1 decimal; battery is
+displayed as **volts with 1 decimal**. Consequences: no voted ppO₂ on the display (a consensus
+field, if any exists, must be found by framing/pairing instead); the battery field can be
+paired from a single steady reading (`7.8 V` → pairs at scale ×0.1 with a payload byte holding
+V×10 — the same encoding the synthetic harness uses); ppO₂ at 0.1 ata resolution is a *weak*
+pairing target (in a spike state two cells both read `0.2`), so mV remains the primary target.
 
 ---
 
@@ -389,7 +400,8 @@ with the capture files and tool output that support it.
    capture a known NEC remote, verify timings quantize to the remote's known
    bit pattern within ±1 carrier cycle. Proves the firmware/serial/analysis chain
    before the real part arrives.
-2. **Fill `data/displayed.csv`** + session logs with real displayed readings
-   (ppO₂ per cell?, mV decimals, battery format) — open questions 3–6.
+2. **Fill `data/displayed.csv`** with real displayed readings (per-cell mV, per-cell ppO₂ to
+   1 dp, battery volts to 1 dp) — ppO₂/battery formats are now known; what is still needed is
+   the mV decimals question and an actual batch of readings from the set.
 3. On TSOP4838 arrival: wire per §5, run M1 visibility + cadence checks, then
    the §7 capture schedule.

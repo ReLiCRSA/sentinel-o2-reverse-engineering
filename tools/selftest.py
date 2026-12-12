@@ -145,6 +145,9 @@ def stage5_pairing(cap, session, bit_us: float, plan):
             m = re.search(r"[\d.]+", rec.display_battery)
             if m:
                 targets["battery"] = float(m.group())
+        for i, pp in enumerate(rec.display_ppo2_cell):
+            if pp is not None:
+                targets[f"ppo2_cell{i + 1}"] = pp
 
     check("all three states have frames",
           sorted(state_frames) == sorted(plan.ground.states),
@@ -159,6 +162,19 @@ def stage5_pairing(cap, session, bit_us: float, plan):
                  and c.hit_ratio == 1.0]
     check("battery field paired (@7 8b ×0.1)", bool(batt_hits),
           f"top: {[str(c.window) for c in results.get('battery', [])[:3]]}")
+
+    # per-cell ppO2 display (1 decimal) — a weaker target than mV, but the same
+    # window must be found; tol covers the 0.05 rounding of the display
+    pp_targets = {s: {k: v for k, v in tg.items() if k.startswith("ppo2_")}
+                  for s, tg in state_targets.items()}
+    pp_results = pair_states(state_frames, pp_targets, tol=0.06)
+    for i, exp_off in enumerate((1, 3, 5)):
+        hits = [c for c in pp_results.get(f"ppo2_cell{i + 1}", [])
+                if c.window.offset == exp_off and c.window.width == 16
+                and c.window.endian == "big" and c.hit_ratio == 1.0]
+        check(f"ppo2_cell{i + 1} pairs through the same 16-bit window @{exp_off}",
+              bool(hits),
+              f"top: {[str(c.window) for c in pp_results.get(f'ppo2_cell{i + 1}', [])[:3]]}")
 
     medians: dict[str, dict[str, float]] = {}
     for name, exp in expected.items():

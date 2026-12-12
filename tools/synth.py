@@ -167,11 +167,13 @@ def generate(plan: SessionPlan, seed: int = 1234) -> tuple[dict, list[SessionRec
         po2 = _po2_by_state(plan, state)
         mv_disp = [round(ground.cell_gains[i] * po2[i] / 10.0 + rng.uniform(-0.1, 0.1), 1)
                    for i in range(3)]
-        pp_disp = round(sum(po2) / 3.0, 2)
+        # Sentinel displays ppO2 per cell, 1 decimal place
+        pp_disp_cell = [round(po2[i], 1) for i in range(3)]
         session.append(SessionRecord(
             mark=k, sender="primary", state=state,
             po2_ata=list(po2),
-            display_ppo2=pp_disp,
+            display_ppo2=None,
+            display_ppo2_cell=pp_disp_cell,
             display_mv=mv_disp,
             display_battery=f"{ground.batt10 / 10:.1f}V",
             note="synthetic",
@@ -223,11 +225,13 @@ def main(argv=None) -> int:
         with open(args.session_out, "w", encoding="utf-8", newline="") as fh:
             w = csv.writer(fh)
             w.writerow(["mark", "sender", "state", "po2_ata_c1", "po2_ata_c2",
-                        "po2_ata_c3", "display_ppo2", "display_mv1", "display_mv2",
+                        "po2_ata_c3", "display_ppo2_c1", "display_ppo2_c2",
+                        "display_ppo2_c3", "display_mv1", "display_mv2",
                         "display_mv3", "display_battery", "note"])
             for r in session:
-                w.writerow([r.mark, r.sender, r.state, *r.po2_ata, r.display_ppo2,
-                            *r.display_mv, r.display_battery, r.note])
+                w.writerow([r.mark, r.sender, r.state, *r.po2_ata,
+                            *r.display_ppo2_cell, *r.display_mv,
+                            r.display_battery, r.note])
         print(f"wrote {args.session_out}: {len(session)} records")
     return 0
 

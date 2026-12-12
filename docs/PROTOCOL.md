@@ -21,6 +21,8 @@ TSOP4838 delivery, see `HANDOFF.md`). That is expected and honest, not a gap to 
 | There are **two independent senders** (primary + backup), each broadcasting its own stream | strong | owner's device knowledge; each sending unit has its own cells, battery and IR emitter |
 | The link is **simplex** — the sender never reacts to the handset | confirmed (by owner, as fact) | stated by the device owner; consequence: no handshake or addressing exchange exists to find |
 | Calibration is performed **only on the receiver side**; the sender's payload is raw | confirmed (by owner, as fact) | stated by the device owner; consequence: our module must own per-cell coefficients |
+| The set displays **ppO₂ per cell, 1 decimal place** (no voted ppO₂ on the display) | confirmed (by owner, 2026-12-12) | owner statement; `docs/PLAN.md` §13 "Answered"; per-cell ppO₂ pairing exercised in selftest stage 5 |
+| The set displays **battery as volts, 1 decimal** | confirmed (by owner, 2026-12-12) | owner statement; battery pairing by arithmetic needs no battery disturbance (selftest stage 5: battery byte @7 pairs at scale ×0.1) |
 
 ## 2. Encoding hypothesis
 
@@ -52,12 +54,20 @@ TSOP4838 delivery, see `HANDOFF.md`). That is expected and honest, not a gap to 
 
 1. Sender cadence (frames/s) and burst structure; are frames duplicated per burst (GB2427366 describes parallel copies)?
 2. Actual bit time — 1200 / 2400 / something else. If ≥ 4800 baud the TSOP4838 is deaf and we escalate parts.
-3. Is ppO₂ displayed per cell or as one voted value (is there a consensus field)?
-4. Decimals on the mV display (`11` vs `11.4`) — sets the payload LSB size.
-5. Battery display format and resolution (volts / percent / bars).
-6. Median vs min-of-three voting — **unresolvable** with the available gas states (1.000/0.209/0.209 gives the same answer for both). Record, don't guess.
-7. ppO₂ (ata) vs %O₂ in the payload — indistinguishable at constant 1 ATA; resolve from display units.
-8. Exact sender variant (Sentinel LSS Level 3 / Expedition / VMS Redbare / Hollis Explorer).
+3. Decimals on the mV display (`11` vs `11.4`) — sets the payload LSB size.
+4. Any other displayed value (temperature, scrubber, alarms, tank pressure).
+5. Median vs min-of-three voting inside the **control loop** — the display shows ppO₂ per
+   cell, but the voted value the loop acts on is not displayed; with gas states
+   1.000/0.209/0.209 both candidate rules give the same answer. **Unresolvable** with the
+   available states. Record, don't guess.
+6. ppO₂ (ata) vs %O₂ in the payload — indistinguishable at constant 1 ATA; the display's
+   ata-style values (`0.2`/`0.4`) hint at ata but do not prove the payload's unit.
+7. Exact sender variant (Sentinel LSS Level 3 / Expedition / VMS Redbare / Hollis Explorer).
+
+**Answered 2026-12-12 (owner):** ppO₂ per cell at 1 decimal; battery as volts at 1 decimal.
+Note the consequence for pairing: at 0.1 ata resolution a spike state shows two cells both at
+`0.2`, so the **mV display is the primary pairing target** and per-cell ppO₂ is a corroborating
+weak target (selftest stage 5 covers both).
 
 ---
 
