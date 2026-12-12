@@ -12,7 +12,7 @@
 | **Milestone** | **M0 — complete: repo scaffold, capture firmware builds, analysis pipeline self-test green** |
 | **Next milestone** | M1 — bring-up capture (needs hardware) |
 | **Blocked on** | TSOP4838 delivery for any sender-side measurement. The TV-remote timing check (M1 step 1) is **not** blocked — it can run today with the VS1838B already wired |
-| **Next concrete action** | Flash `firmware/` and capture a known 38 kHz TV remote (NEC timings must quantize within ±1 carrier cycle ≈ 26 µs). In parallel: collect a batch of real displayed readings (mV 1 dp, ppO₂ 2 dp, battery volts 1 dp) into `data/displayed.csv` |
+| **Next concrete action** | Flash `firmware/` and capture a known 38 kHz TV remote (NEC timings must quantize within ±1 carrier cycle ≈ 26 µs). In parallel: collect a batch of real displayed readings (mV 1 dp, ppO₂ 2 dp, battery % as shown) into `data/displayed.csv`, and ask the owner what the battery-screen labels `PY01 / PY02 / BB01` name (menu path; is there an equivalent screen for the O2 sending units?) |
 | **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
 
 ---
@@ -42,8 +42,13 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
    Physical cross-check (a value can only belong to one field — the two displays cannot be
    swapped): 13.1 mV is inside the Aii air band (9–14 mV) while 13.1 ata is an impossible
    ppO₂; 0.40 is a plausible 40 %-O₂ ppO₂ and an impossible mV.
-4a. **Original receiver displays battery as volts, 1 decimal** (e.g. `7.8`). The battery field
-   pairs by arithmetic from a single steady reading — no need to disturb the battery.
+4a. **Battery is displayed per unit as integer percent** on a dedicated battery screen
+   (`PY01 85 %`, `PY02 90 %`, `BB01 100 %`; owner photo 2026-12-12). Labels *tentatively* map
+   to the documented three internal packs (PY = primary handset controller's primary +
+   secondary packs; BB = secondary-handset battery). The older "volts, 1 decimal (`7.8`)"
+   claim is **demoted to unverified** — superseded by the photo. Pairing is scale-agnostic:
+   log whatever number the set displays. The battery field still pairs by arithmetic from a
+   single steady reading — no need to disturb the battery.
    Bench watch-out: the primary handset shows *measured* AND *selected set-point* (teardown
    shows "SP – 0.4") — log the measured one.
 5. **Available gas states (only these three):**
@@ -69,6 +74,34 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 ---
 
 ## Session log (newest first)
+
+### 2026-12-12 (evening 2) — owner photo: per-unit battery screen `PY01 85 % / PY02 90 % / BB01 100 %`; battery display corrected to percent
+
+- **Done**
+  - Owner supplied a photo of their set's per-unit battery screen: three labelled boxes —
+    `PY01 85 %`, `PY02 90 %`, `BB01 100 %`. Recorded in `docs/PROTOCOL.md` §1 (two new rows);
+    HANDOFF fact 4a rewritten (volts claim **demoted to unverified**); `docs/PLAN.md` §13
+    answered-block corrected and items 9/11 updated, new item 12 added.
+  - %-style battery display is now *documented* for this product line: VR's own battery
+    instructions say *"90 to 99 % indicates a fully charged battery"*.
+- **Learned**
+  - The Sentinel has exactly **three** batteries (teardown: *"2 double packs + 1 single
+    pack"* — primary + secondary for the primary handset controller, one for the secondary
+    handset; Gurr: *"triple-redundant … The backup display has its' own battery"*). The three
+    boxes map 1:1 onto that architecture under the tentative PY/PY/BB reading. No public
+    source names the labels (searched 2026-12-12) — the owner's set is the authority.
+  - Pairing consequence, decision-relevant: if PY/BB name **internal packs** (all physically
+    inside the electronics pod), the O2 senders may carry **no user-visible battery field**,
+    and the battery pairing target must come from a sender-specific screen instead. If they
+    name **remote OptoCom devices**, their % values are payload fields and become pairing
+    targets. Whatever the primary handset displays about the *secondary handset* must reach it
+    over the link, so a battery-state field in some transmission is plausible but unproven.
+- **Blocked on** — unchanged: TSOP4838 arrival for sender-side measurements.
+- **Next** — ask the owner: (a) the menu path/title of this battery screen; (b) whether any
+  screen names the **O2 sending units** themselves (battery, service number); (c) a
+  transcription of the INFO-panel cell-mV readings partially visible in the photo. The owner
+  should save the photo into the repo as `docs/evidence/2026-12-12_battery_screen.jpg` so the
+  evidence is committed (AGENTS rule 4).
 
 ### 2026-12-12 (late night) — patent provenance check: neither prior-art patent is VR/Sentinel; OptoCon documented in Hollis DG05 manual
 

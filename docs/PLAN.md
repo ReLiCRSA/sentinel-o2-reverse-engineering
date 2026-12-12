@@ -402,6 +402,9 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
    number** per sending unit (the DG05 does: "a factory service number (#10)")? If yes it is a
    *third pairing target* — pairing a payload ID field against the displayed number would label
    primary vs backup directly, without any gas experiment.
+   **2026-12-12 update:** the owner's battery screen (photo) shows **no** service number — three
+   % boxes labelled `PY01` / `PY02` / `BB01` instead. Whether a per-sender service number exists
+   on another screen of the set is still open.
 10. **New:** do the frames carry a *device-type* field? The DG05 auto-detects what is plugged
     into its Optocon port (`Xfunc` selects `1xo2` vs `3xo2` mode automatically), which implies
     each Optocon transmission identifies its sender type. M3/M4 should look for a constant
@@ -409,10 +412,21 @@ Simplex link ⇒ everything in every frame, receiver defensive alone:
 11. **New:** is there per-sender "battery" AND a link-quality ("Rx OK") counter the set shows?
     Battery per remote device is confirmed for the DG05 Optocon screen; "Rx OK" suggests the
     sender counts or timestamps transmissions — a counter field candidate for M3.
+    **2026-12-12 update:** partially answered — the owner's set does show a per-unit battery
+    screen (integer %), but no "Rx OK"-style indicator was visible on it.
+12. **New (2026-12-12, owner photo):** what do the battery-screen labels `PY01` / `PY02` /
+    `BB01` name? Tentative reading: the three documented internal packs (primary-handset
+    controller primary + secondary packs; secondary-handset battery). Decision-relevant:
+    if they name **internal** packs (all inside the electronics pod), the O2 senders may carry
+    **no user-visible battery field** and the battery pairing target must come from a
+    sender-specific screen; if they name **remote OptoCom devices**, their % values are payload
+    fields and the labels become pairing targets. Owner to confirm the screen's menu path and
+    whether a sender-unit screen exists.
 
 **Answered 2026-12-12 (owner, verified same day):** ppO₂ is displayed **per cell, 2 decimals**
 (`0.21` air, `0.40` at 40 %); mV is displayed **per cell, 1 decimal** (`13.1`); battery is
-displayed as **volts, 1 decimal**. Cross-checked against CCR Explorers' Sentinel teardown:
+displayed **per unit as integer percent** (owner photo the same day: `PY01 85 %`,
+`PY02 90 %`, `BB01 100 %` — the earlier "volts, 1 decimal" report is superseded, see §13-9/-12). Cross-checked against CCR Explorers' Sentinel teardown:
 the secondary handset "shows ppO2 of each cell; pressing/holding the lower button displays
 milliVolt readings, directly off the cells". Physical consistency check: 13.1 is a plausible
 air mV (Aii spec: 9–14 mV) and an impossible ppO₂; 0.40 is a plausible 40 %-O₂ ppO₂ and an
