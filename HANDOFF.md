@@ -12,7 +12,7 @@
 | **Milestone** | **M1 bring-up step 1 done (bench): VS1838B→ESP32 timing chain verified — 1747 runs, worst deviation 13.1 µs < 1 carrier cycle @38 kHz** (M0 scaffold complete) |
 | **Next milestone** | M1 sender-side visibility checks (needs hardware) |
 | **Blocked on** | TSOP4838 delivery for any sender-side measurement |
-| **Next concrete action** | Bench (small): mount a proper momentary **tactile button** GPIO21→GND (hand-held jumper double-fires from contact wobble — see SESSIONS 2026-12-12) and retest: 6 presses → 6 marks. My chores: align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600). Pre-M4 tools task (join/pairing per sender) is **DONE 2026-12-12** — selftest covers two interleaved senders end to end. NEC remote not needed (owner has none; Panasonic remote + planned loopback proof cover it, PLAN §16-1). On TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing (≥5 frame families, find sender IDs) → M4 pairing (`pairing.py --sender-id-offset`; session rows per sender per MARK) |
+| **Next concrete action** | Bench (small): **seat the tactile switch** (breadboard or solder) — MARK tests 3–4 show the firmware path is clean but an unseated switch still throws occasional ghost edges (260–413 ms); optionally retest after seating (6 presses → 6 marks). My chores: align `firmware/sdkconfig` console baud with `sdkconfig.defaults` (115200 vs 921600); build the `selftest/` loopback TX target (PLAN §10 ground truth, needs an IR LED on a spare GPIO). Pre-M4 tools task (join/pairing per sender) is **DONE 2026-12-12** — selftest covers two interleaved senders end to end. NEC remote not needed (owner has none; Panasonic remote + planned loopback proof cover it, PLAN §16-1). On TSOP4838 arrival: M1 sender checks → M2 classify → M3 framing (≥5 frame families, find sender IDs) → M4 pairing (`pairing.py --sender-id-offset`; session rows per sender per MARK) |
 | **Decisions made** | Single receiver = TSOP4838 on GPIO27, powered from 3V3. ESP-IDF (v6.1.1 at `~/esp/esp-idf`), not Arduino/PlatformIO. Stdlib-only Python. Capture labelling by physical MARK button, not by time sync. Custom RMT encoder **dropped** in favour of IDF's built-in copy encoder (see session log) |
 
 ---
@@ -82,6 +82,19 @@ Full plan: `docs/PLAN.md`. Findings so far: `docs/PROTOCOL.md`.
 ---
 
 ## Session log (newest first)
+
+### 2026-12-12 (late night) — MARK retest with tactile button: firmware path clean, switch needs seating
+
+- **Done** Two button MARK tests (`captures/bulk/2026-12-12_mark_test3/4_button.frames.csv`):
+  test 3 = 9 marks (6 presses + 3 wobble edges, min gap 413 ms); test 4 = 7 marks from owner's
+  confirmed 6 presses — five gaps a steady 2.4–2.5 s, one ghost edge 260 ms after press 1.
+- **Learned** No sub-debounce chatter in any run → ISR/debounce/print path proven. All residual
+  doubling is mechanical (switch held against pins). Ghost MARKs are analysis-safe: a phantom
+  mark splits a block; its frames map to an unlabelled block and are excluded from pairing
+  (data lost, never mislabelled) — verified behaviour of `join_with_session`.
+- **Blocked on** nothing new; TSOP4838 unchanged.
+- **Next** Seat the switch (breadboard or solder) before real gas-state batches; optionally one
+  confirmation test after seating. My open chore: `sdkconfig` baud alignment.
 
 ### 2026-12-12 (night 2) — no NEC remote needed; pre-M4 two-sender tooling implemented (PLAN §13-13 done)
 

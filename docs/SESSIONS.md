@@ -133,3 +133,16 @@ Addendum — NEC substitution (same night, owner):
   Kaseikyo header (8T mark / 4T space) — family attribution stays *tentative*, exact model
   unknown. Known-pattern ground truth is assigned to the `selftest/` loopback target (PLAN §10),
   which requires no external remote. See `docs/PROTOCOL.md` §2 rows and `docs/PLAN.md` §16-1.
+
+Addendum — tactile-button MARK retest (same night, tests 3–4):
+
+- **Test 3** (button, unsecured): 9 marks — 6 deliberate presses + 3 extra falling edges,
+  smallest gap 413 ms (debounce floor 250 ms respected; no electrical chatter).
+- **Test 4** (button, restarted): 7 marks — **6 presses confirmed by owner**; five gaps at a
+  steady 2.4–2.5 s, plus **one ghost edge 260 ms after the first press**.
+- Reading: with 250 ms debounce the electrical path and firmware are clean (no sub-debounce
+  chatter in any test). All residual doubles trace to **mechanical contact wobble of a switch
+  held against pins**. Recommend seating the switch in a breadboard (or soldering) before the
+  real gas-state batches. Ghost marks are analysis-safe: a phantom `# MARK` splits a block,
+  its frames simply map to an unlabelled block and are excluded from pairing — data is lost,
+  never mislabelled.
